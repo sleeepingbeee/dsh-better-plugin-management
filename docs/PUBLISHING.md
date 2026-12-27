@@ -12,7 +12,7 @@ npm test
 npm pack --dry-run
 ```
 
-确认 `package.json` 中的 `version`、`name`、`repository`、`homepage`、`bugs` 和作者信息正确。当前预留的 GitHub 地址是 `https://github.com/sleeepingbeee/dsh-batch-plugin-update`；如果最终仓库名或所有者不同，请先同步修改 `package.json` 以及 README、工作流中的相关链接。
+确认 `package.json` 中的 `version`、`name`、`repository`、`homepage`、`bugs` 和作者信息正确。正式仓库地址是 `https://github.com/sleeepingbeee/dsh-batch-plugin-update`；如果仓库改名或迁移，请同步修改 `package.json` 以及 README、工作流中的相关链接。
 
 `npm pack --dry-run` 的包内容应只包含 `lib/`、`locale/`、`docs/`、图标、Cordis patch、两份 README、CHANGELOG、LICENSE 和 package.json；完整仓库还包含 `test/` 与 `.github/workflows/`。不要提交 `.tgz`、`node_modules`、日志或本地缓存。
 
@@ -42,7 +42,7 @@ npm view dsh-batch-plugin-update version   # 未发布时应返回 404；若已�
 npm publish --access public
 ```
 
-发布前确认 `package.json` 的 `version` 是 `0.1.0`，且 `npm pack --dry-run` 内容正确。npm 会在发布前自动执行 `prepack` 检查与测试。
+发布前确认 `package.json` 的 `version` 与 [CHANGELOG](../CHANGELOG.md) 对应，且 `npm pack --dry-run` 内容正确。npm 会在发布前自动执行 `prepack` 检查与测试。
 
 ### 配置 Trusted Publisher
 

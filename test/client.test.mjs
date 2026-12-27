@@ -73,7 +73,21 @@ function bundle(name, version, extra = {}) {
 }
 
 function candidate(name, version) {
-  return { name, version }
+  return { name, version, channel: 'registry', official: false, enabled: false, installTarget: null }
+}
+
+function officialBundle(name, version, targetVersion, extra = {}) {
+  return {
+    name,
+    version,
+    installed: true,
+    official: true,
+    enabled: false,
+    removable: true,
+    availability: 'profile',
+    installTarget: { spec: `${name}@${targetVersion}`, version: targetVersion },
+    ...extra,
+  }
 }
 
 function sampleRemote() {
@@ -90,7 +104,7 @@ function sampleRemote() {
     zeta: listed('1.0.0', [{ version: '1.1.0', deprecated: 'broken build' }, { version: '1.0.2' }]),
     [PLUGIN_ID]: listed('0.1.0', [{ version: '0.2.0' }]),
   }
-  const calls = { listBundles: 0, listVersions: [], updates: [] }
+  const calls = { listBundles: 0, listVersions: [], updates: [], removes: [], installs: [] }
   return {
     bundles,
     versions,
@@ -109,6 +123,15 @@ function sampleRemote() {
         calls.updates.push({ name, version, options })
         return { ok: true, value: { step: 'install', result: { application: 'applied', version } } }
       },
+      async removeBundle(name) {
+        calls.removes.push(name)
+        return { ok: true, value: { application: 'applied', stage: 'remove' } }
+      },
+      async installBundle(spec, options) {
+        calls.installs.push({ spec, options })
+        const version = spec.slice(spec.lastIndexOf('@') + 1)
+        return { ok: true, value: { application: 'applied', stage: 'install', version } }
+      },
     },
   }
 }
@@ -120,21 +143,38 @@ test('client exports a browser module with the native injection contract', () =>
   assert.equal(typeof exported.apply, 'function')
 })
 
-test('inventory keeps only installed third-party npm plugins, sorted and deduplicated', () => {
+test('inventory keeps installed third-party npm plugins and independently updatable official plugins, sorted and deduplicated', () => {
   const { internals: c } = loadClient()
   const bundles = [
     bundle('zeta', '1.0.0'),
     bundle('alpha', '2.0.0'),
     bundle('alpha', '2.0.0'),
+    bundle('enabled-third-party', '3.0.0', { enabled: true }),
     bundle('@scope/official', '1.0.0', { official: true }),
+    officialBundle('@scope/official-current', '1.0.0', '1.0.0', { enabled: true }),
+    officialBundle('@scope/official-prerelease', '0.3.0', '0.4.0-rc.1', { enabled: false }),
+    officialBundle('@scope/builtin', '1.0.0', '2.0.0', { removable: false, availability: 'installation' }),
+    officialBundle('@scope/readonly', '1.0.0', '2.0.0', { readOnlyReason: 'installed by the app' }),
+    officialBundle('@scope/no-target', '1.0.0', '2.0.0', { installTarget: null }),
+    officialBundle('@scope/invalid-target', '1.0.0', '2.0.0', { installTarget: { spec: '', version: '2.0.0' } }),
+    officialBundle('@scope/not-removable', '1.0.0', '2.0.0', { removable: false }),
     bundle('git-plugin', '1.0.0', { update: 'git' }),
     bundle('not-installed', '1.0.0', { installed: false }),
     bundle('missing-version', ''),
     null,
   ]
   assert.deepEqual(JSON.parse(JSON.stringify(c.extractCandidates(bundles))), [
-    candidate('alpha', '2.0.0'),
-    candidate('zeta', '1.0.0'),
+    {
+      name: '@scope/official-current', version: '1.0.0', channel: 'official', official: true,
+      enabled: true, installTarget: { spec: '@scope/official-current@1.0.0', version: '1.0.0' },
+    },
+    {
+      name: '@scope/official-prerelease', version: '0.3.0', channel: 'official', official: true,
+      enabled: false, installTarget: { spec: '@scope/official-prerelease@0.4.0-rc.1', version: '0.4.0-rc.1' },
+    },
+    { ...candidate('alpha', '2.0.0') },
+    { ...candidate('enabled-third-party', '3.0.0'), enabled: true },
+    { ...candidate('zeta', '1.0.0') },
   ])
   assert.equal(c.extractCandidates(null), null)
 })
@@ -187,6 +227,270 @@ test('default target skips risky versions, marks a risky-only update unchecked, 
   const usable = c.applyListToRow({ name: 'alpha', installed: '2.0.0', registry: null, selected: false }, riskyOnly)
   assert.equal(c.isSelectableRow(usable), true)
   assert.equal(c.isSelectedRow(usable), false)
+})
+
+test('official plugins use the running DSH catalog target without npm registry lookups, and enabled state invalidates the cache', async () => {
+  const { internals: c, storage } = loadClient()
+  const fake = sampleRemote()
+  const current = officialBundle('@deepseek-ai/dsh-current', '0.4.0-rc.1', '0.4.0-rc.1', { enabled: true })
+  const feishu = officialBundle('@deepseek-ai/dsh-feishu', '0.3.0', '0.4.0-rc.1', { enabled: true })
+  fake.bundles.push(current, feishu)
+  c.runtime.remote = fake.remote
+
+  await c.runCheck()
+  let snap = c.getSnapshot()
+  assert.equal(snap.phase, 'ready')
+  assert.equal(snap.cachePersisted, true)
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(snap.rows.map(row => row.name))),
+    ['@deepseek-ai/dsh-current', '@deepseek-ai/dsh-feishu', 'alpha', PLUGIN_ID, 'zeta'],
+  )
+  assert.deepEqual(JSON.parse(JSON.stringify(fake.calls.listVersions)), ['alpha', PLUGIN_ID, 'zeta'], 'official rows never query npm listVersions')
+  const rowCurrent = snap.rows[0]
+  const rowFeishu = snap.rows[1]
+  assert.equal(rowCurrent.status, 'done')
+  assert.equal(rowCurrent.list.versions.length, 0, 'a current official plugin is checked but not upgradable')
+  assert.equal(c.isUpgradableRow(rowCurrent), false)
+  assert.equal(rowFeishu.channel, 'official')
+  assert.equal(rowFeishu.official, true)
+  assert.equal(rowFeishu.enabled, true)
+  assert.equal(rowFeishu.status, 'done')
+  assert.equal(rowFeishu.registry ?? null, null)
+  assert.deepEqual(JSON.parse(JSON.stringify(rowFeishu.list.versions.map(version => version.version))), ['0.4.0-rc.1'])
+  assert.equal(rowFeishu.list.versions[0].officialTarget, true)
+  assert.equal(rowFeishu.target, '0.4.0-rc.1', 'the catalog-matched prerelease is the default target')
+  assert.equal(c.isSelectedRow(rowFeishu), true, 'the official matched prerelease is checked by default')
+  assert.deepEqual(JSON.parse(JSON.stringify(c.risksOfVersion(rowFeishu.list.versions[0]))), [])
+
+  await c.runCheck()
+  assert.equal(c.getSnapshot().fromCache, true)
+  assert.equal(fake.calls.listVersions.length, 3)
+
+  // Changing enabled state changes the reinstall semantics, so cached rows must be re-read.
+  feishu.enabled = false
+  await c.runCheck()
+  snap = c.getSnapshot()
+  assert.equal(snap.fromCache, false)
+  assert.equal(snap.rows.find(row => row.name === '@deepseek-ai/dsh-feishu').enabled, false)
+  assert.equal(fake.calls.listVersions.length, 6)
+
+  const cache = JSON.parse(storage.getItem(c.CACHE_KEY))
+  assert.match(cache.fingerprint, /official:@deepseek-ai\/dsh-feishu@0\.3\.0>@deepseek-ai\/dsh-feishu@0\.4\.0-rc\.1#0\.4\.0-rc\.1#0/)
+  feishu.enabled = true
+  assert.equal(c.cacheMatches(cache, c.extractCandidates(fake.bundles), cache.checkedAt), false)
+  assert.equal(c.fingerprintOf(c.extractCandidates(fake.bundles)) !== c.fingerprintOf([candidate('alpha', '2.0.0')]), true)
+})
+
+test('official update removes the old package and installs the exact catalog target with its enabled state', async () => {
+  const { internals: c, storage } = loadClient()
+  const fake = sampleRemote()
+  const feishu = officialBundle('@deepseek-ai/dsh-feishu', '0.3.0', '0.4.0-rc.1', { enabled: true })
+  fake.bundles.length = 0
+  fake.bundles.push(feishu)
+  c.runtime.remote = fake.remote
+
+  await c.runCheck()
+  assert.equal(fake.calls.listVersions.length, 0)
+  c.requestConfirm()
+  await c.startUpdates()
+
+  const snap = c.getSnapshot()
+  assert.equal(snap.phase, 'done')
+  assert.equal(storage.getItem(c.CACHE_KEY), null)
+  assert.deepEqual(fake.calls.updates, [], 'official plugins never use the third-party updateBundle RPC')
+  assert.deepEqual(fake.calls.removes, ['@deepseek-ai/dsh-feishu'])
+  assert.equal(fake.calls.installs.length, 1)
+  assert.equal(fake.calls.installs[0].spec, '@deepseek-ai/dsh-feishu@0.4.0-rc.1')
+  assert.equal(fake.calls.installs[0].options.enabled, true)
+  assert.equal(fake.calls.installs[0].options.saveExact, true)
+  assert.equal(typeof fake.calls.installs[0].options.requestId, 'string')
+  const result = JSON.parse(JSON.stringify(snap.results[0]))
+  assert.equal(result.status, 'success')
+  assert.equal(result.channel, 'official')
+  assert.equal(result.official, true)
+  assert.equal(result.enabled, true)
+  assert.equal(result.registry, null)
+  assert.equal(result.actualVersion, '0.4.0-rc.1')
+  assert.deepEqual(result.installTarget, { spec: '@deepseek-ai/dsh-feishu@0.4.0-rc.1', version: '0.4.0-rc.1' })
+})
+
+test('official npm connectors are labelled official but use the native registry update path', async () => {
+  const { internals: c, storage } = loadClient()
+  const fake = sampleRemote()
+  const connector = bundle('@deepseek-ai/dsh-feishu', '0.4.0-alpha.3', { official: false, enabled: false })
+  fake.bundles.length = 0
+  fake.bundles.push(connector)
+  fake.versions[connector.name] = listed('0.4.0-alpha.3', [{ version: '0.4.0', tags: ['next'] }])
+  fake.remote.updateBundle = async (name, version, options) => {
+    fake.calls.updates.push({ name, version, options })
+    connector.version = version
+    return { ok: true, value: { step: 'install', result: { application: 'applied', version } } }
+  }
+  c.runtime.remote = fake.remote
+
+  await c.runCheck()
+  let row = c.getSnapshot().rows[0]
+  assert.deepEqual(JSON.parse(JSON.stringify(fake.calls.listVersions)), [connector.name])
+  assert.equal(row.channel, 'registry')
+  assert.equal(row.official, true)
+  assert.equal(row.enabled, false)
+  assert.equal(row.status, 'done')
+  assert.equal(row.target, '0.4.0')
+  assert.equal(c.isSelectedRow(row), true)
+  assert.equal(row.registry, 'https://registry.npmjs.org')
+
+  c.requestConfirm()
+  await c.startUpdates()
+  const result = JSON.parse(JSON.stringify(c.getSnapshot().results[0]))
+  assert.equal(result.status, 'success')
+  assert.equal(result.channel, 'registry')
+  assert.equal(result.official, true)
+  assert.equal(result.enabled, false)
+  assert.equal(result.actualVersion, '0.4.0')
+  assert.deepEqual(fake.calls.updates.map(call => [call.name, call.version]), [[connector.name, '0.4.0']])
+  assert.deepEqual(fake.calls.removes, [])
+  assert.deepEqual(fake.calls.installs, [])
+  assert.equal(storage.getItem(c.CACHE_KEY), null)
+})
+
+test('failed official install restores the old disabled version, preserves retry data, and can then be retried', async () => {
+  const { internals: c } = loadClient()
+  const fake = sampleRemote()
+  const name = '@deepseek-ai/dsh-feishu'
+  const targetSpec = `${name}@0.4.0-rc.1`
+  const oldSpec = `${name}@0.3.0`
+  fake.bundles.length = 0
+  fake.bundles.push(officialBundle(name, '0.3.0', '0.4.0-rc.1', { enabled: false }))
+  let failTarget = true
+  fake.remote.installBundle = async (spec, options) => {
+    fake.calls.installs.push({ spec, options })
+    if (spec === targetSpec && failTarget) {
+      return {
+        ok: true,
+        value: {
+          application: 'failed',
+          stage: 'enable',
+          error: { code: 'operation-error', diagnostic: 'activation crashed' },
+          pendingBuilds: ['native-build'],
+        },
+      }
+    }
+    const version = spec === oldSpec ? '0.3.0' : '0.4.0-rc.1'
+    return { ok: true, value: { application: 'applied', stage: 'install', version } }
+  }
+  c.runtime.remote = fake.remote
+  await c.runCheck()
+  c.requestConfirm()
+  await c.startUpdates()
+
+  let result = JSON.parse(JSON.stringify(c.getSnapshot().results[0]))
+  assert.equal(result.status, 'failed')
+  assert.equal(result.restoreFailed, false)
+  assert.equal(result.channel, 'official')
+  assert.equal(result.enabled, false)
+  assert.equal(result.installTarget.spec, targetSpec)
+  assert.match(result.message, /官方插件更新失败/)
+  assert.match(result.message, /activation crashed/)
+  assert.match(result.message, /已自动恢复旧版本 0\.3\.0/)
+  assert.deepEqual(result.pendingBuilds, [])
+  assert.equal(c.isRetryableFailure(result), true)
+  assert.deepEqual(fake.calls.removes, [name, name], 'failed enable step cleans the partial target before restoring the old package')
+  assert.deepEqual(fake.calls.installs.map(call => call.spec), [targetSpec, oldSpec])
+  assert.equal(fake.calls.installs[0].options.enabled, false)
+  assert.equal(fake.calls.installs[0].options.saveExact, true)
+  assert.equal(fake.calls.installs[1].options.enabled, false)
+  assert.equal(fake.calls.installs[1].options.saveExact, true)
+  assert.equal(typeof fake.calls.installs[1].options.requestId, 'string')
+
+  failTarget = false
+  await c.retryFailedUpdateAt(0)
+  result = JSON.parse(JSON.stringify(c.getSnapshot().results[0]))
+  assert.equal(result.status, 'success')
+  assert.equal(result.actualVersion, '0.4.0-rc.1')
+  assert.equal(result.enabled, false)
+  assert.deepEqual(fake.calls.removes, [name, name, name])
+  assert.deepEqual(fake.calls.installs.map(call => call.spec), [targetSpec, oldSpec, targetSpec])
+})
+
+test('a failed restore leaves the official row excluded from both retry paths', async () => {
+  const { internals: c } = loadClient()
+  const fake = sampleRemote()
+  const name = '@deepseek-ai/dsh-feishu'
+  const targetSpec = `${name}@0.4.0-rc.1`
+  fake.bundles.length = 0
+  fake.bundles.push(officialBundle(name, '0.3.0', '0.4.0-rc.1', { enabled: true }))
+  fake.remote.installBundle = async (spec, options) => {
+    fake.calls.installs.push({ spec, options })
+    if (spec === targetSpec) {
+      return { ok: true, value: { application: 'failed', stage: 'install', error: { code: 'incompatible-version', diagnostic: 'needs newer DSH' }, pendingBuilds: ['target-script'] } }
+    }
+    return { ok: true, value: { application: 'failed', stage: 'install', error: { code: 'operation-error', diagnostic: 'restore disk full' } } }
+  }
+  c.runtime.remote = fake.remote
+  await c.runCheck()
+  c.requestConfirm()
+  await c.startUpdates()
+
+  let result = JSON.parse(JSON.stringify(c.getSnapshot().results[0]))
+  assert.equal(result.status, 'failed')
+  assert.equal(result.restoreFailed, true)
+  assert.match(result.message, /旧版本 0\.3\.0 也未能恢复/)
+  assert.match(result.message, /不兼容当前 DSH/)
+  assert.match(result.message, /restore disk full/)
+  assert.deepEqual(result.pendingBuilds, [])
+  assert.equal(c.isRetryableFailure(result), false)
+  assert.equal(fake.calls.installs.length, 2)
+  await c.retryFailedUpdateAt(0)
+  await c.retryFailedUpdates()
+  assert.equal(fake.calls.installs.length, 2, 'unrestored official rows are not retried automatically')
+  assert.equal(c.getSnapshot().results[0].restoreFailed, true)
+})
+
+test('official remove failure is isolated, stop-profile can replace in place, and uncertain install disables retry', async () => {
+  const { internals: c } = loadClient()
+  const fake = sampleRemote()
+  const bad = officialBundle('aaa-official', '1.0.0', '1.1.0', { enabled: true })
+  const stop = officialBundle('bbb-official', '1.0.0', '1.1.0', { enabled: false })
+  const uncertain = officialBundle('ccc-official', '1.0.0', '1.1.0', { enabled: true })
+  fake.bundles.length = 0
+  fake.bundles.push(bad, stop, uncertain)
+  fake.remote.removeBundle = async name => {
+    fake.calls.removes.push(name)
+    if (name === 'aaa-official') {
+      return { ok: true, value: { application: 'failed', stage: 'remove', error: { code: 'bundle-in-use' } } }
+    }
+    if (name === 'bbb-official') {
+      return { ok: true, value: { application: 'failed', stage: 'remove', error: { code: 'stop-profile' } } }
+    }
+    return { ok: true, value: { application: 'applied', stage: 'remove' } }
+  }
+  fake.remote.installBundle = async (spec, options) => {
+    fake.calls.installs.push({ spec, options })
+    if (spec === 'ccc-official@1.1.0') throw new Error('connection dropped')
+    return { ok: true, value: { application: 'applied', stage: 'install', version: '1.1.0' } }
+  }
+  c.runtime.remote = fake.remote
+  await c.runCheck()
+  c.requestConfirm()
+  await c.startUpdates()
+
+  const snap = c.getSnapshot()
+  const [badResult, stopResult, uncertainResult] = JSON.parse(JSON.stringify(snap.results))
+  assert.equal(badResult.status, 'failed')
+  assert.match(badResult.message, /未能移除官方插件旧版本/)
+  assert.match(badResult.message, /正在被使用/)
+  assert.equal(stopResult.status, 'success', 'stop-profile removal continues to in-place install and does not restore')
+  assert.equal(stopResult.actualVersion, '1.1.0')
+  assert.equal(uncertainResult.status, 'failed')
+  assert.equal(uncertainResult.retryable, false)
+  assert.equal(c.isRetryableFailure(uncertainResult), false)
+  assert.match(uncertainResult.message, /安装结果无法确认/)
+  assert.match(uncertainResult.message, /connection dropped/)
+  assert.deepEqual(fake.calls.removes, ['aaa-official', 'bbb-official', 'ccc-official'])
+  assert.deepEqual(fake.calls.installs.map(call => call.spec), ['bbb-official@1.1.0', 'ccc-official@1.1.0'])
+  assert.equal(fake.calls.installs[0].options.enabled, false)
+  assert.equal(fake.calls.updates.length, 0)
+  assert.deepEqual(JSON.parse(JSON.stringify(snap.results.map(result => result.status))), ['failed', 'success', 'failed'])
 })
 
 test('persistent cache only reuses a fresh, complete and unchanged inventory', () => {

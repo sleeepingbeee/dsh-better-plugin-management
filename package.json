@@ -1,7 +1,7 @@
 {
   "name": "dsh-batch-plugin-update",
-  "version": "0.1.0",
-  "description": "Batch-update npm-installed DeepSeek Harness plugins from the Plugins page, with a 10-minute check cache, per-plugin version selection and release notes.",
+  "version": "0.2.1",
+  "description": "Batch-update third-party npm, official connector and catalog-paired DeepSeek Harness plugins from the Plugins page, with a 10-minute check cache, per-plugin version selection and release notes.",
   "author": "sleeepingbeee",
   "license": "MIT",
   "repository": {
@@ -31,7 +31,8 @@
     "README.md",
     "README.zh.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "screenshots.json"
   ],
   "icon": "./icon.svg",
   "keywords": [
