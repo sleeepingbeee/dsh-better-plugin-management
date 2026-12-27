@@ -1,0 +1,68 @@
+{
+  "name": "dsh-batch-plugin-update",
+  "version": "0.1.0",
+  "description": "Batch-update npm-installed DeepSeek Harness plugins from the Plugins page, with a 10-minute check cache, per-plugin version selection and release notes.",
+  "author": "sleeepingbeee",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sleeepingbeee/dsh-batch-plugin-update.git"
+  },
+  "homepage": "https://github.com/sleeepingbeee/dsh-batch-plugin-update#readme",
+  "bugs": {
+    "url": "https://github.com/sleeepingbeee/dsh-batch-plugin-update/issues"
+  },
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "lib",
+    "locale",
+    "icon.svg",
+    "cordis.patch.yml",
+    "docs",
+    "README.md",
+    "README.zh.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "icon": "./icon.svg",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "plugin-manager",
+    "batch-update",
+    "updater"
+  ],
+  "engines": {
+    "node": ">=22",
+    "dsh": ">=0.4.0-rc.1 <0.5.0-0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "check": "node --check lib/index.js && node --check lib/release-notes.js && node --check lib/client.js",
+    "test": "node --test",
+    "prepack": "npm run check && npm test"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-slots"
+      ],
+      "platform": "web"
+    }
+  }
+}

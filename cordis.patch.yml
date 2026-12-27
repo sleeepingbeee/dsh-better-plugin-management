@@ -1,0 +1,3 @@
+- insert:
+    - id: batch-plugin-update
+      name: 'dsh-batch-plugin-update'
