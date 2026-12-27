@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Batch Plugin Update",
+    "title": "Better Plugin Management",
     "description": "Adds a Batch Update Plugins button to the native Plugins toolbar. Reuses a complete check for 10 minutes, reviews third-party npm plugins and independently updatable official plugins with versions and release notes, and updates checked plugins one by one."
   }
 }

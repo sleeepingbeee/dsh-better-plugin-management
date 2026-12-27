@@ -1,4 +1,4 @@
-# dsh-batch-plugin-update
+# dsh-better-plugin-management
 
 [简体中文](README.zh.md) · [MIT License](LICENSE) · [Changelog](CHANGELOG.md)
 
@@ -28,7 +28,7 @@ A batch updater for DeepSeek Harness (DSH) plugins. It adds a **Batch Update Plu
 ## Installation
 
 1. Open **Plugins** in DSH and choose **+ Add plugin**.
-2. Search for and install `dsh-batch-plugin-update`; on a development machine you can also install an `npm pack` tarball through the local-file option.
+2. Search for and install `dsh-better-plugin-management`; on a development machine you can also install an `npm pack` tarball through the local-file option.
 3. Enable it if it is not active.
 4. Open **Plugins → My plugins**. **Batch Update Plugins** appears immediately left of Refresh.
 
@@ -65,7 +65,7 @@ A catalog-paired official target displays an **Official matched release** badge 
 
 ### Release notes
 
-The dialog calls the local `GET /api/dsh-batch-plugin-update/release-notes?name=<package>&version=<version>` route only for a version you expand. The host reads that exact version's npm manifest, requires a GitHub repository URL, and searches GitHub Releases for an exact tag match (so `1.2.30` never matches `1.2.3`). Drafts are skipped.
+The dialog calls the local `GET /api/dsh-better-plugin-management/release-notes?name=<package>&version=<version>` route only for a version you expand. The host reads that exact version's npm manifest, requires a GitHub repository URL, and searches GitHub Releases for an exact tag match (so `1.2.30` never matches `1.2.3`). Drafts are skipped.
 
 A match shows the release title, publish time, plain-text body, GitHub Release, npm, repository and Releases links. The body is truncated at 60,000 characters with a visible notice. It is rendered as inert text, never parsed as HTML or executed as Markdown.
 
@@ -77,7 +77,7 @@ The host caches successful notes for 10 minutes, fallbacks for 30 seconds, and k
 
 Unauthenticated GitHub API limits are low. To raise them, set one of the following environment variables in the environment that starts DSH. The first non-empty value is used:
 
-1. `DSH_BATCH_UPDATE_GITHUB_TOKEN`
+1. `DSH_BETTER_PLUGIN_MANAGEMENT_GITHUB_TOKEN`
 2. `DSH_GITHUB_TOKEN`
 3. `GITHUB_TOKEN`
 4. `GH_TOKEN`

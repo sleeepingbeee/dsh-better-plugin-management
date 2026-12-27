@@ -12,20 +12,20 @@ npm test
 npm pack --dry-run
 ```
 
-确认 `package.json` 中的 `version`、`name`、`repository`、`homepage`、`bugs` 和作者信息正确。正式仓库地址是 `https://github.com/sleeepingbeee/dsh-batch-plugin-update`；如果仓库改名或迁移，请同步修改 `package.json` 以及 README、工作流中的相关链接。
+确认 `package.json` 中的 `version`、`name`、`repository`、`homepage`、`bugs` 和作者信息正确。正式仓库地址是 `https://github.com/sleeepingbeee/dsh-better-plugin-management`；如果仓库改名或迁移，请同步修改 `package.json` 以及 README、工作流中的相关链接。
 
 `npm pack --dry-run` 的包内容应只包含 `lib/`、`locale/`、`docs/`、图标、Cordis patch、两份 README、CHANGELOG、LICENSE 和 package.json；完整仓库还包含 `test/` 与 `.github/workflows/`。不要提交 `.tgz`、`node_modules`、日志或本地缓存。
 
 ## 创建 GitHub 仓库
 
-1. 在 GitHub 上创建空仓库 `sleeepingbeee/dsh-batch-plugin-update`，默认分支 `main`，不要添加额外的初始 commit。
+1. 在 GitHub 上创建空仓库 `sleeepingbeee/dsh-better-plugin-management`，默认分支 `main`，不要添加额外的初始 commit。
 2. 在本仓库目录确认远端后推送：
 
 ```powershell
 git init -b main
 git add .
 git commit -m "feat: add batch plugin update for DSH"
-git remote add origin https://github.com/sleeepingbeee/dsh-batch-plugin-update.git
+git remote add origin https://github.com/sleeepingbeee/dsh-better-plugin-management.git
 git push -u origin main
 ```
 
@@ -38,7 +38,7 @@ git push -u origin main
 ```powershell
 npm login
 npm whoami
-npm view dsh-batch-plugin-update version   # 未发布时应返回 404；若已被占用请更换包名
+npm view dsh-better-plugin-management version   # 未发布时应返回 404；若已被占用请更换包名
 npm publish --access public
 ```
 
@@ -48,14 +48,14 @@ npm publish --access public
 
 打开 npmjs.com 上该包的 **Settings → Trusted publishing**（或账户级 Trusted Publishers），添加 GitHub Actions：
 
-- 仓库：`sleeepingbeee/dsh-batch-plugin-update`
+- 仓库：`sleeepingbeee/dsh-better-plugin-management`
 - 工作流文件名：`publish.yml`
 - 环境名：留空（工作流没有使用 environment）
 
 2026-09-03 之后新建的 npm Trusted Publisher 默认只允许 `npm stage publish`（暂存发布）。本项目的发布工作流直接执行 `npm publish`，所以请在配置时展开 **Allowed actions** 并勾选允许 `npm publish`；也可以用 npm CLI（需较新版本）执行：
 
 ```powershell
-npm trust github dsh-batch-plugin-update --file publish.yml --allow-publish
+npm trust github dsh-better-plugin-management --file publish.yml --allow-publish
 ```
 
 命令行配置需要 npm@11.15.0 或更新版本，并要求 npm 账号已开启双因素认证；`npm trust` 的参数可能随版本变化，如提示未知选项，请以 `npm trust --help` 和 npm 官方文档为准，或优先在网页 **Settings → Trusted publishing → Allowed actions** 中勾选。
@@ -82,8 +82,8 @@ git push origin main --follow-tags
 ## 验证已发布包
 
 ```powershell
-npm view dsh-batch-plugin-update version dist.tarball
-npm pack dsh-batch-plugin-update@latest
+npm view dsh-better-plugin-management version dist.tarball
+npm pack dsh-better-plugin-management@latest
 ```
 
 然后在 DSH：插件 → + 添加插件 → 从本地 `.tgz` 或市场中安装，按 README 的步骤验证按钮、弹窗、更新说明与批量更新。

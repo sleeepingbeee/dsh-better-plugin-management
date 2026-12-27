@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 
 const SOURCE = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
-const PLUGIN_ID = 'dsh-batch-plugin-update'
+const PLUGIN_ID = 'dsh-better-plugin-management'
 
 function memoryStorage() {
   const data = new Map()
@@ -94,7 +94,7 @@ function sampleRemote() {
   const bundles = [
     bundle('zeta', '1.0.0'),
     bundle('alpha', '2.0.0'),
-    bundle('dsh-batch-plugin-update', '0.1.0'),
+    bundle('dsh-better-plugin-management', '0.1.0'),
     bundle('@scope/official', '1.0.0', { official: true }),
     bundle('git-plugin', '1.0.0', { update: 'git' }),
     bundle('not-installed', '1.0.0', { installed: false }),
@@ -838,7 +838,7 @@ test('release-note toggle loads, collapses, shows graceful fallback, and reports
   assert.equal(row.release.data.source, 'github-release')
   assert.equal(row.release.data.release.truncated, true)
   assert.equal(requested.length, 1)
-  assert.equal(requested[0].url, '/api/dsh-batch-plugin-update/release-notes?name=alpha&version=2.1.0')
+  assert.equal(requested[0].url, '/api/dsh-better-plugin-management/release-notes?name=alpha&version=2.1.0')
   assert.equal(requested[0].init.cache, 'no-store')
 
   await c.toggleReleaseNotes('alpha')

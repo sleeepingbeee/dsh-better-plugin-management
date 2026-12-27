@@ -1076,7 +1076,7 @@ test('GitHub token 优先级正确、仅发往 GitHub 且绝不出现在成功/�
   const priorityCases = [
     [
       {
-        DSH_BATCH_UPDATE_GITHUB_TOKEN: 'token-1',
+        DSH_BETTER_PLUGIN_MANAGEMENT_GITHUB_TOKEN: 'token-1',
         DSH_GITHUB_TOKEN: 'token-2',
         GITHUB_TOKEN: 'token-3',
         GH_TOKEN: 'token-4',
@@ -1084,7 +1084,7 @@ test('GitHub token 优先级正确、仅发往 GitHub 且绝不出现在成功/�
       'token-1',
     ],
     [
-      { DSH_BATCH_UPDATE_GITHUB_TOKEN: '', DSH_GITHUB_TOKEN: 'token-2', GITHUB_TOKEN: 'token-3', GH_TOKEN: 'token-4' },
+      { DSH_BETTER_PLUGIN_MANAGEMENT_GITHUB_TOKEN: '', DSH_GITHUB_TOKEN: 'token-2', GITHUB_TOKEN: 'token-3', GH_TOKEN: 'token-4' },
       'token-2',
     ],
     [{ DSH_GITHUB_TOKEN: '', GITHUB_TOKEN: 'token-3', GH_TOKEN: 'token-4' }, 'token-3'],
@@ -1721,7 +1721,7 @@ test('未知路径返回 404 JSON 与安全响应头（含前缀边界、编码�
       `${ROUTE_PREFIX}/unknown`,
       `${ROUTE_PREFIX}/health/extra`,
       `${ROUTE_PREFIX}-other/health`,
-      '/api/dsh-batch-plugin-updatex/health',
+      '/api/dsh-better-plugin-managementx/health',
       `${ROUTE_PREFIX}/%68ealth`,
       `${ROUTE_PREFIX}/../health`,
       `${ROUTE_PREFIX}/release-notes/extra`,
@@ -1975,7 +1975,7 @@ test('apply 以 prefix 注册路由、effect 标签正确，并把 register 返�
 
   apply(ctx);
 
-  assert.equal(effectLabel, 'batch-plugin-update: /api/dsh-batch-plugin-update');
+  assert.equal(effectLabel, 'better-plugin-management: /api/dsh-better-plugin-management');
   assert.equal(effectResult, dispose);
   assert.equal(captured.kind, 'prefix');
   assert.equal(captured.path, ROUTE_PREFIX);
@@ -2001,13 +2001,13 @@ test('apply 以 prefix 注册路由、effect 标签正确，并把 register 返�
 });
 
 test('模块导出契约：name、inject、createHandler、apply 与默认导出', () => {
-  assert.equal(pluginName, 'batch-plugin-update');
+  assert.equal(pluginName, 'better-plugin-management');
   assert.deepEqual(inject, ['webServer']);
   assert.equal(typeof createHandler, 'function');
   assert.equal(typeof apply, 'function');
-  assert.equal(pluginDefault.name, 'batch-plugin-update');
+  assert.equal(pluginDefault.name, 'better-plugin-management');
   assert.deepEqual(pluginDefault.inject, ['webServer']);
   assert.equal(pluginDefault.apply, apply);
-  assert.equal(NAME, 'dsh-batch-plugin-update');
-  assert.equal(ROUTE_PREFIX, '/api/dsh-batch-plugin-update');
+  assert.equal(NAME, 'dsh-better-plugin-management');
+  assert.equal(ROUTE_PREFIX, '/api/dsh-better-plugin-management');
 });

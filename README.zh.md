@@ -1,4 +1,4 @@
-# dsh-batch-plugin-update
+# dsh-better-plugin-management
 
 [English](README.md) · [MIT License](LICENSE) · [更新日志](CHANGELOG.md)
 
@@ -28,7 +28,7 @@ DeepSeek Harness（DSH）的插件批量更新工具。它在原生插件管理�
 ## 安装
 
 1. 打开 DSH 的 **插件** 页面，点击右上角 **+ 添加插件**。
-2. 搜索并安装 `dsh-batch-plugin-update`；在开发机上也可以通过「从本地文件安装」选择 `npm pack` 生成的 `.tgz`。
+2. 搜索并安装 `dsh-better-plugin-management`；在开发机上也可以通过「从本地文件安装」选择 `npm pack` 生成的 `.tgz`。
 3. 如果安装后插件尚未启用，请在插件详情中启用。
 4. 回到 **插件 → 我的**，在顶部「刷新」左边就能看到 **批量更新插件**。
 
@@ -71,7 +71,7 @@ DeepSeek Harness（DSH）的插件批量更新工具。它在原生插件管理�
 
 点击某项的 **更新内容**：
 
-1. 弹窗向本机宿主路由 `GET /api/dsh-batch-plugin-update/release-notes?name=<包名>&version=<版本>` 请求说明，只显示你实际点开并选择了目标版本的插件。
+1. 弹窗向本机宿主路由 `GET /api/dsh-better-plugin-management/release-notes?name=<包名>&version=<版本>` 请求说明，只显示你实际点开并选择了目标版本的插件。
 2. 宿主读取 npm 上该精确版本的 `repository` 元数据，仅当它指向 GitHub 时，再向 GitHub Releases API 查找 tag 与该版本精确匹配的正式发布（不会把 `1.2.30` 错配为 `1.2.3`）。
 3. 命中后显示发布标题、发布时间、原文正文、GitHub Release 链接，以及 npm、仓库和 Releases 链接。正文最多展示 60000 个字符，超出部分会截断并提示；正文只作为纯文本显示，不会解析为 HTML 或执行 Markdown。
 4. 未命中或上游查询失败时，显示简短原因和仍然可用的外部链接。只有弹窗访问本机说明接口本身失败时，才提供「重试」。
@@ -82,7 +82,7 @@ DeepSeek Harness（DSH）的插件批量更新工具。它在原生插件管理�
 
 公共 GitHub API 对未认证请求有较低的每小时限额。若希望获得更高限额，可在启动 DSH 的环境中设置下列任一变量，插件按顺序读取第一个非空值：
 
-1. `DSH_BATCH_UPDATE_GITHUB_TOKEN`
+1. `DSH_BETTER_PLUGIN_MANAGEMENT_GITHUB_TOKEN`
 2. `DSH_GITHUB_TOKEN`
 3. `GITHUB_TOKEN`
 4. `GH_TOKEN`

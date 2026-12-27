@@ -1,16 +1,16 @@
 {
-  "name": "dsh-batch-plugin-update",
+  "name": "dsh-better-plugin-management",
   "version": "0.2.1",
   "description": "Batch-update third-party npm, official connector and catalog-paired DeepSeek Harness plugins from the Plugins page, with a 10-minute check cache, per-plugin version selection and release notes.",
   "author": "sleeepingbeee",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/sleeepingbeee/dsh-batch-plugin-update.git"
+    "url": "git+https://github.com/sleeepingbeee/dsh-better-plugin-management.git"
   },
-  "homepage": "https://github.com/sleeepingbeee/dsh-batch-plugin-update#readme",
+  "homepage": "https://github.com/sleeepingbeee/dsh-better-plugin-management#readme",
   "bugs": {
-    "url": "https://github.com/sleeepingbeee/dsh-batch-plugin-update/issues"
+    "url": "https://github.com/sleeepingbeee/dsh-better-plugin-management/issues"
   },
   "type": "module",
   "main": "lib/index.js",
