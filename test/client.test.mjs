@@ -956,6 +956,60 @@ test('native refresh bridge can be disabled by its own component switch', async 
   dispose()
 })
 
+test('native bridge separates the first component row name from the plugin name without touching raw rows', async () => {
+  const { internals: c } = loadClient()
+  const fake = sampleRemote()
+  const self = bundle(PLUGIN_ID, '0.3.2', {
+    update: undefined,
+    meta: {
+      title: { zh: '插件管理增强', en: 'Better Plugin Management' },
+      description: { zh: '插件级说明', en: 'Package description' },
+      icon: '/plugins/self/icon',
+    },
+    rows: [
+      {
+        rowId: 'better-plugin-management',
+        entryId: 'include:better-plugin-management',
+        moduleName: PLUGIN_ID,
+        meta: {
+          title: { zh: '插件管理增强', en: 'Better Plugin Management' },
+          description: { zh: '旧组件说明', en: 'Old component description' },
+          icon: '/plugins/self/icon',
+        },
+      },
+      {
+        rowId: 'better-plugin-management-refresh',
+        entryId: 'include:better-plugin-management-refresh',
+        moduleName: `${PLUGIN_ID}/refresh-optimization`,
+        meta: {
+          title: { zh: '刷新优化', en: 'Refresh Optimization' },
+          description: { zh: '刷新说明', en: 'Refresh description' },
+        },
+      },
+    ],
+  })
+  fake.bundles.push(self)
+  fake.remote.listPlugins = async () => ({
+    ok: true,
+    value: [
+      { moduleName: PLUGIN_ID, enabled: true },
+      { moduleName: `${PLUGIN_ID}/refresh-optimization`, enabled: false },
+    ],
+  })
+  const dispose = c.installNativeBridge(fake.remote)
+  const answer = await fake.remote.listBundles({})
+  assert.equal(answer.ok, true)
+  const row = answer.value.filter(item => item.name === PLUGIN_ID).at(-1)
+  assert.deepEqual(JSON.parse(JSON.stringify(row.meta.title)), { zh: '插件管理增强', en: 'Better Plugin Management' })
+  assert.deepEqual(JSON.parse(JSON.stringify(row.rows[0].meta.title)), { zh: '批量升级插件', en: 'Batch Plugin Upgrade' })
+  assert.match(row.rows[0].meta.description.zh, /批量更新插件/)
+  assert.match(row.rows[0].meta.description.en, /Batch Update Plugins/)
+  assert.equal(row.rows[0].meta.icon, '/plugins/self/icon')
+  assert.deepEqual(JSON.parse(JSON.stringify(row.rows[1].meta.title)), { zh: '刷新优化', en: 'Refresh Optimization' })
+  assert.equal(self.rows[0].meta.title.zh, '插件管理增强', 'raw bundle rows stay unchanged')
+  dispose()
+})
+
 test('batch check reuses a fresh complete native scan without npm requests and honors force', async () => {
   const { internals: c, storage } = loadClient()
   const fake = sampleRemote()

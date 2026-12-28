@@ -1,5 +1,5 @@
 - insert:
     - id: better-plugin-management
-      name: 'dsh-better-plugin-management/batch-plugin-upgrade'
+      name: 'dsh-better-plugin-management'
     - id: better-plugin-management-refresh
       name: 'dsh-better-plugin-management/refresh-optimization'
