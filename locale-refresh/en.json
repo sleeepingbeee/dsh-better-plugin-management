@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Refresh Optimization",
+    "description": "Lets the native Refresh button on the DSH Plugins page check independently updatable official plugins too, and shares native version-check results with the Batch Plugin Upgrade 10-minute cache."
+  }
+}

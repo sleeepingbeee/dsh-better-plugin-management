@@ -2,16 +2,19 @@
 
 [简体中文](README.zh.md) · [MIT License](LICENSE) · [Changelog](CHANGELOG.md)
 
-A batch updater for DeepSeek Harness (DSH) plugins. It adds a **Batch Update Plugins** button to the native **Plugins → My plugins** toolbar, immediately to the left of the native Refresh button. One dialog lets you review available upgrades for third-party npm plugins and official plugins (including official connectors and independently updatable plugins offered by the running DSH catalog), choose versions, read release notes, and update several plugins at once.
+A batch upgrade tool for DeepSeek Harness (DSH) plugins, displayed as **Batch Plugin Upgrade** (formerly *Better Plugin Management*). It adds a **Batch Update Plugins** button to the native **Plugins → My plugins** toolbar, immediately to the left of the native Refresh button. One dialog lets you review available upgrades for third-party npm plugins and official plugins (including official connectors and independently updatable plugins offered by the running DSH catalog), choose versions, read release notes, and update several plugins at once. The package also includes an independently switchable **Refresh Optimization** component that augments native Refresh and shares version-check results.
 
 ![Batch update dialog](docs/screenshots/batch-update-dialog.png)
 
 ![Actual batch update result](docs/screenshots/update-result.png)
 
+![Native refresh results reused by the batch dialog](docs/screenshots/native-cache-reuse.png)
+
 ## Features
 
 - **Native placement**: the button lives in the native installed-plugins toolbar, follows DSH theme tokens, does not hide or replace Refresh / Add plugin, and is localized in Chinese and English.
-- **Ten-minute check cache**: a click reuses the last complete check when it is less than ten minutes old and the installed third-party and official-connector names/versions plus the catalog official targets, install sources and enabled states are unchanged. Installing, removing or upgrading invalidates the cache when those inventory details change. Toggling a regular npm entry alone does not invalidate it; toggling a catalog-paired official plugin does, because its enabled state is preserved when reinstalling it. Incomplete checks are never cached.
+- **Ten-minute cache with native result sharing**: a click first reuses this plugin's own complete check when it is less than ten minutes old and the inventory is unchanged. When no complete result is available, it reads the version results that DSH's native Refresh obtained within the last ten minutes. A shared entry is reused only for the same installed version and a fresh, valid native result; expired or corrupt entries and entries for another version are ignored. If every queried entry comes from that native scan, the dialog says **Reused DSH native check result** and makes no npm requests; this plugin only fills gaps that the native result does not cover. The inventory fingerprint includes installed third-party and official-connector names/versions plus catalog official targets, install sources and enabled states. Incomplete checks are never saved as this plugin's complete cache.
+- **Refresh Optimization component**: `cordis.patch.yml` registers two independently switchable components, **Batch Plugin Upgrade** and **Refresh Optimization**. With Refresh Optimization enabled, native DSH Refresh also includes installed, independently updatable official plugins whose version lags the running catalog target. It keeps the native version source, update buttons and compatibility safeguards; official connectors already use the native npm version check. Native version results are shared with Batch Plugin Upgrade's ten-minute reuse. Disabling Refresh Optimization restores native default behavior, including stopping the official-catalog additions and result sharing; Batch Plugin Upgrade can still perform and cache its own queries.
 - **Reported upgrade choices**: each third-party plugin and official connector shows its installed version and every higher version returned by the DSH plugin manager. Badges identify prereleases, deprecated versions, versions incompatible with this DSH and non-bundle packages; a note is shown when upstream omitted older candidates. Each official plugin paired with the running DSH catalog shows its installed version and the single official target supplied by that catalog, marked **Official** and **Official matched release**. Official connectors carry the **Official** badge, while their version list follows npm releases.
 - **Defaults that follow the source**: third-party plugins and official connectors default to the newest stable usable version; a plugin with only risky versions remains visible but unchecked, and non-bundle versions cannot be selected. A catalog-paired official target is checked by default even when its version has a prerelease tag. Built-in official plugins shipped with DSH are not listed and update with DSH itself.
 - **Per-plugin control**: choose a target version from a dropdown and tick individual plugins. Select all only selects currently installable entries.
@@ -21,7 +24,7 @@ A batch updater for DeepSeek Harness (DSH) plugins. It adds a **Batch Update Plu
 
 ## Requirements
 
-- Verified on DeepSeek Harness `0.4.0-rc.1` desktop. DSH must expose the plugin manager `listBundles`, `listVersions` and `updateBundle` remote methods; updating catalog-paired official plugins also requires `removeBundle` and `installBundle`. Client slots and localization are required as well.
+- Verified on DeepSeek Harness `0.4.0-rc.1` desktop. DSH must expose the plugin manager `listBundles`, `listVersions` and `updateBundle` remote methods; updating catalog-paired official plugins also requires `removeBundle` and `installBundle`. Client slots, localization and the native Refresh version-check flow are required as well. Refresh Optimization wraps the client's current plugin-manager remote object, restores it when the plugin is disabled or disposed, and targets the verified DSH version; compatibility with future DSH releases that change those internals is not guaranteed.
 - Node.js 22+ in the DSH host runtime. No runtime dependencies and no build step.
 - Third-party plugins and official connectors are selected from entries DSH classifies as installed and updating from the npm registry. Connectors whose names start with `@deepseek-ai/dsh-` are labelled official in the interface but keep the native npm update path. Catalog-paired official plugins are handled only when DSH classifies them as installed, removable, not built into the installation (independently updatable), not read-only, and provides a valid `installTarget`. Git or local plugins and built-in official components are excluded.
 
@@ -29,14 +32,14 @@ A batch updater for DeepSeek Harness (DSH) plugins. It adds a **Batch Update Plu
 
 1. Open **Plugins** in DSH and choose **+ Add plugin**.
 2. Search for and install `dsh-better-plugin-management`; on a development machine you can also install an `npm pack` tarball through the local-file option.
-3. Enable it if it is not active.
+3. Enable it if it is not active. Its details list two components, **Batch Plugin Upgrade** and **Refresh Optimization**. Keep both enabled to augment native Refresh; disable Refresh Optimization if you only want the standalone batch dialog.
 4. Open **Plugins → My plugins**. **Batch Update Plugins** appears immediately left of Refresh.
 
 ## Usage
 
 ### Check cache and dialog
 
-On each click the plugin reads DSH's installed plugin inventory and reuses the persisted complete check only when it is under ten minutes old and the inventory is unchanged. Otherwise it queries the npm registry for every installed third-party plugin and official connector whose native update source is the registry. Catalog-paired official plugins are not looked up on npm: the running DSH catalog's `installTarget` is compared with the installed version.
+On each click the plugin reads DSH's installed plugin inventory and checks its own persisted complete result first. If that result is under ten minutes old and the inventory is unchanged, the dialog opens immediately. Otherwise it consults the native version results recorded by Refresh Optimization when that component is enabled, the entry is under ten minutes old and the installed version matches. Entries without a fresh matching native result are queried from the npm registry. Catalog-paired official plugins are not looked up on npm: the running DSH catalog's `installTarget` is compared with the installed version. **Recheck** bypasses both caches and performs fresh queries.
 
 - A partial check with per-plugin errors is shown but not cached; retry the failed lookups to complete it.
 - When upgrades exist, the dialog shows the updatable and selected counts followed by the plugin rows. Plugins whose lookup failed are listed separately with the reason and a retry action, while successfully checked rows remain available.
@@ -88,12 +91,13 @@ The token is sent only to `https://api.github.com`, never to npm, never written 
 
 - No telemetry, remote scripts, remote fonts or remote styles. The entire UI ships inside the package.
 - Version checks and installations are performed by DSH's native plugin manager through its remote API, including the native remove/install methods for catalog-paired official plugins and the native update method for official connectors. The host contacts npm and GitHub directly only for release notes you request; the health route makes no external requests.
-- Browser `localStorage` stores only the last complete check: installed plugin names and versions, catalog official targets and install sources, enabled states, candidate version and risk metadata, the check time and the plugin-inventory fingerprint. It stores no tokens or release-note bodies.
+- With Refresh Optimization enabled, this plugin only wraps DSH plugin-manager remote calls in the browser and shares the native refresh version results with the batch dialog. It does not rewrite DSH installation files or relax native compatibility checks. Browser `localStorage` stores this plugin's last complete check (installed names and versions, catalog official targets and install sources, enabled states, candidate version and risk metadata, check time and inventory fingerprint) and the native version results and scan time. Neither cache contains tokens or release-note bodies.
 - The release-notes host route accepts only loopback requests with a valid Host, non-cross-site fetch metadata and, when present, a same-host Origin. It does not proxy arbitrary URLs; it contacts only fixed npm registry and GitHub API origins.
 
 ## Limitations
 
 - Candidate versions for third-party plugins and official connectors come entirely from native `listVersions`; the plugin cannot show versions omitted upstream and only reports the omitted count. Catalog-paired official plugins can only target the single official version supplied by the running DSH catalog, not choose other higher versions as npm packages can.
+- Refresh Optimization relies on DSH `0.4.0-rc.1` native refresh and desktop remote-call behavior. If a DSH upgrade changes those internals or the version-result format, the native augmentation may stop working and this plugin will need an update; compatibility with future DSH releases is subject to verification.
 - GitHub release lookup depends on npm repository metadata and tag conventions. Private repositories, missing Releases or repository fields, non-GitHub hosts or non-matching tags produce fallback links.
 - Updates are sequential. DSH controls module hot replacement and restart behavior; this plugin never restarts DSH automatically.
 - No user-requested downgrade, manual rollback, automatic build-script approval or npm configuration management is provided. The only rollback attempt is the restore of the previous official version after a failed install described above; use native DSH for other operations.
@@ -112,9 +116,10 @@ npm pack --dry-run
 
 - `lib/index.js`: Cordis host plugin registering the loopback release-notes route.
 - `lib/release-notes.js`: npm → GitHub Release lookup, graceful fallback, cache, timeouts and token handling.
-- `lib/client.js`: browser module with toolbar injection, dialog, state machine, native remote calls and Chinese/English text.
-- `test/client.test.mjs`, `test/host.test.mjs`: 51 offline logic and route tests (19 client, 32 host).
-- `locale/zh.json`, `locale/en.json`, `icon.svg`: plugin listing metadata.
+- `lib/client.js`: browser module with toolbar injection, dialog, state machine, native remote calls, the native-refresh bridge and shared cache.
+- `lib/refresh-optimization.js`: entry point for the independent Refresh Optimization Cordis host component.
+- `test/client.test.mjs`, `test/host.test.mjs`: 57 offline logic and route tests (25 client, 32 host).
+- `locale/zh.json`, `locale/en.json`, `locale-refresh/zh.json`, `locale-refresh/en.json`, `icon.svg`: listing metadata for both components.
 
 Local package smoke test:
 

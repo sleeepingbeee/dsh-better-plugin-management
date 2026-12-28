@@ -884,3 +884,171 @@ test('release-note toggle loads, collapses, shows graceful fallback, and reports
   assert.equal(row.release.status, 'loaded')
   assert.equal(attempts, 2)
 })
+
+test('native refresh bridge exposes catalog-official updates and restores remote methods on dispose', async () => {
+  const { internals: c, storage } = loadClient()
+  const fake = sampleRemote()
+  const feishu = officialBundle('@deepseek-ai/dsh-feishu', '0.3.0', '0.4.0-rc.1', { enabled: false })
+  fake.bundles.push(feishu)
+  const originalBundles = fake.remote.listBundles
+  const originalVersions = fake.remote.listVersions
+  const originalUpdate = fake.remote.updateBundle
+
+  const dispose = c.installNativeBridge(fake.remote)
+  c.runtime.remote = fake.remote
+  const rawBundles = await fake.remote.listBundles({})
+  assert.equal(rawBundles.ok, true)
+  const marked = rawBundles.value.find(item => item.name === feishu.name)
+  assert.equal(marked.update, 'registry', 'native version checks now scan this official catalog entry')
+  assert.equal(marked.official, true)
+  assert.equal(feishu.update, undefined, 'the original raw inventory object is not mutated')
+
+  const officialVersions = await fake.remote.listVersions(feishu.name, {})
+  assert.equal(officialVersions.ok, true)
+  assert.equal(officialVersions.value.status, 'listed')
+  assert.equal(officialVersions.value.registry, 'official-catalog')
+  assert.deepEqual(JSON.parse(JSON.stringify(officialVersions.value.versions.map(version => version.version))), ['0.4.0-rc.1'])
+  assert.equal(officialVersions.value.versions[0].officialTarget, true)
+  assert.equal(fake.calls.listVersions.includes(feishu.name), false, 'the host does not need to query npm for this official name')
+
+  const npmVersions = await fake.remote.listVersions('alpha', {})
+  assert.equal(npmVersions.ok, true)
+  assert.equal(fake.calls.listVersions.includes('alpha'), true)
+  assert.notEqual(storage.getItem(c.NATIVE_CACHE_KEY), null)
+
+  const updated = await fake.remote.updateBundle(feishu.name, '0.4.0-rc.1', { registry: 'unused' })
+  assert.equal(updated.ok, true)
+  assert.equal(updated.value.step, 'install')
+  assert.equal(updated.value.from, '0.3.0')
+  assert.equal(updated.value.to, '0.4.0-rc.1')
+  assert.deepEqual(fake.calls.removes, [feishu.name])
+  assert.equal(fake.calls.installs.length, 1)
+  assert.equal(fake.calls.installs[0].spec, `${feishu.name}@0.4.0-rc.1`)
+  assert.equal(fake.calls.installs[0].options.enabled, false)
+  assert.equal(fake.calls.installs[0].options.saveExact, true)
+  assert.deepEqual(fake.calls.updates, [], 'official catalog rows are replaced, not asked for as npm registry updates')
+
+  dispose()
+  assert.equal(fake.remote.listBundles, originalBundles)
+  assert.equal(fake.remote.listVersions, originalVersions)
+  assert.equal(fake.remote.updateBundle, originalUpdate)
+  assert.equal(c.runtime.rawRemote, null)
+})
+
+test('native refresh bridge can be disabled by its own component switch', async () => {
+  const { internals: c, storage } = loadClient()
+  const fake = sampleRemote()
+  const feishu = officialBundle('@deepseek-ai/dsh-feishu', '0.3.0', '0.4.0-rc.1', { enabled: true })
+  fake.bundles.push(feishu)
+  fake.remote.listPlugins = async () => ({
+    ok: true,
+    value: [
+      { moduleName: c.PLUGIN_ID, enabled: true },
+      { moduleName: `${c.PLUGIN_ID}/refresh-optimization`, enabled: false },
+    ],
+  })
+  const dispose = c.installNativeBridge(fake.remote)
+  const answer = await fake.remote.listBundles({})
+  assert.equal(answer.value.find(item => item.name === feishu.name).update, undefined)
+  const versions = await fake.remote.listVersions('alpha', {})
+  assert.equal(versions.ok, true)
+  assert.equal(storage.getItem(c.NATIVE_CACHE_KEY), null, 'a disabled component does not share native scan results')
+  dispose()
+})
+
+test('batch check reuses a fresh complete native scan without npm requests and honors force', async () => {
+  const { internals: c, storage } = loadClient()
+  const fake = sampleRemote()
+  const feishu = officialBundle('@deepseek-ai/dsh-feishu', '0.3.0', '0.4.0-rc.1', { enabled: true })
+  fake.bundles.push(feishu)
+  const dispose = c.installNativeBridge(fake.remote)
+  c.runtime.remote = fake.remote
+  await fake.remote.listBundles({})
+  for (const name of ['alpha', PLUGIN_ID, 'zeta']) await fake.remote.listVersions(name, {})
+  assert.equal(fake.calls.listVersions.length, 3)
+  const shared = JSON.parse(storage.getItem(c.NATIVE_CACHE_KEY))
+  assert.deepEqual(Object.keys(shared.entries).sort(), ['alpha', PLUGIN_ID, 'zeta'].sort())
+
+  await c.runCheck({ force: false })
+  let snap = c.getSnapshot()
+  assert.equal(snap.phase, 'ready')
+  assert.equal(fake.calls.listVersions.length, 3, 'the batch dialog makes no new npm queries')
+  assert.deepEqual(JSON.parse(JSON.stringify(fake.calls.listVersions)), ['alpha', PLUGIN_ID, 'zeta'])
+  assert.equal(snap.fromCache, true)
+  assert.equal(snap.checkedByNative, true)
+  assert.equal(snap.cachePersisted, true)
+  assert.equal(snap.rows.find(row => row.name === 'alpha').target, '2.1.0')
+  assert.equal(snap.rows.find(row => row.name === 'zeta').target, '1.0.2')
+  assert.equal(snap.rows.find(row => row.name === feishu.name).target, '0.4.0-rc.1')
+  assert.deepEqual(JSON.parse(JSON.stringify(snap.rows.find(row => row.name === feishu.name).list.versions.map(version => version.version))), ['0.4.0-rc.1'])
+  assert.equal(fake.calls.removes.length + fake.calls.updates.length + fake.calls.installs.length, 0, 'reading shared results never updates anything')
+
+  await c.runCheck({ force: true })
+  snap = c.getSnapshot()
+  assert.equal(fake.calls.listVersions.length, 6, 'a force recheck ignores the shared native cache')
+  assert.equal(snap.fromCache, false)
+  assert.equal(snap.checkedByNative, false)
+
+  c.clearCache()
+  const native = JSON.parse(storage.getItem(c.NATIVE_CACHE_KEY))
+  for (const entry of Object.values(native.entries)) entry.checkedAt -= c.CHECK_TTL_MS
+  storage.setItem(c.NATIVE_CACHE_KEY, JSON.stringify(native))
+  await c.runCheck({ force: false })
+  snap = c.getSnapshot()
+  assert.equal(fake.calls.listVersions.length, 9, 'an expired native scan is not reused')
+  assert.equal(snap.checkedByNative, false)
+  dispose()
+})
+
+test('native scan reuse requires the same installed version and rejects corrupt shared entries', async () => {
+  const { internals: c, storage } = loadClient()
+  const fake = sampleRemote()
+  const dispose = c.installNativeBridge(fake.remote)
+  c.runtime.remote = fake.remote
+  await fake.remote.listBundles({})
+  for (const name of ['alpha', PLUGIN_ID, 'zeta']) await fake.remote.listVersions(name, {})
+  const before = fake.calls.listVersions.length
+
+  fake.bundles.find(item => item.name === 'alpha').version = '2.1.0'
+  c.clearCache()
+  await c.runCheck({ force: false })
+  let snap = c.getSnapshot()
+  assert.equal(snap.rows.find(row => row.name === 'alpha').installed, '2.1.0')
+  assert.deepEqual(JSON.parse(JSON.stringify(fake.calls.listVersions.slice(before))), ['alpha'], 'only the changed package is queried again')
+  assert.equal(snap.checkedByNative, false)
+
+  c.clearCache()
+  storage.setItem(c.NATIVE_CACHE_KEY, '{broken json')
+  const next = fake.calls.listVersions.length
+  await c.runCheck({ force: false })
+  assert.equal(fake.calls.listVersions.length, next + 3, 'corrupt shared storage falls back to npm')
+  assert.equal(c.getSnapshot().checkedByNative, false)
+  dispose()
+})
+
+test('native version-row update restores the previous official catalog release when installation fails', async () => {
+  const { internals: c } = loadClient()
+  const fake = sampleRemote()
+  const name = '@deepseek-ai/dsh-feishu'
+  const feishu = officialBundle(name, '0.3.0', '0.4.0-rc.1', { enabled: true })
+  fake.bundles.length = 0
+  fake.bundles.push(feishu)
+  fake.remote.installBundle = async (spec, options) => {
+    fake.calls.installs.push({ spec, options })
+    if (spec === `${name}@0.4.0-rc.1`) {
+      return { ok: true, value: { application: 'failed', stage: 'install', error: { code: 'operation-error', diagnostic: 'target install broke' } } }
+    }
+    return { ok: true, value: { application: 'applied', stage: 'install', version: '0.3.0' } }
+  }
+  const dispose = c.installNativeBridge(fake.remote)
+  await fake.remote.listBundles({})
+  const answer = await fake.remote.updateBundle(name, '0.4.0-rc.1', {})
+  assert.equal(answer.ok, true)
+  assert.equal(answer.value.step, 'install')
+  assert.equal(answer.value.result.application, 'failed')
+  assert.equal(answer.value.restore.application, 'applied')
+  assert.equal(answer.value.restore.version, '0.3.0')
+  assert.deepEqual(fake.calls.installs.map(call => call.spec), [`${name}@0.4.0-rc.1`, `${name}@0.3.0`])
+  assert.equal(fake.calls.installs.every(call => call.options.enabled === true && call.options.saveExact === true), true)
+  dispose()
+})

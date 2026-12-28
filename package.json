@@ -1,7 +1,7 @@
 {
   "name": "dsh-better-plugin-management",
-  "version": "0.2.1",
-  "description": "Batch-update third-party npm, official connector and catalog-paired DeepSeek Harness plugins from the Plugins page, with a 10-minute check cache, per-plugin version selection and release notes.",
+  "version": "0.3.0",
+  "description": "Batch-update third-party npm and official DeepSeek Harness plugins from the Plugins page, share 10-minute check results with the native scan, and extend native refresh to detect official updates.",
   "author": "sleeepingbeee",
   "license": "MIT",
   "repository": {
@@ -17,6 +17,9 @@
   "exports": {
     ".": "./lib/index.js",
     "./client": "./lib/client.js",
+    "./refresh-optimization": "./lib/refresh-optimization.js",
+    "./refresh-optimization/locale/*.json": "./locale-refresh/*.json",
+    "./refresh-optimization/icon": "./icon.svg",
     "./package.json": "./package.json",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./locale/*.json": "./locale/*.json",
@@ -25,6 +28,7 @@
   "files": [
     "lib",
     "locale",
+    "locale-refresh",
     "icon.svg",
     "cordis.patch.yml",
     "docs",
@@ -51,7 +55,7 @@
     "access": "public"
   },
   "scripts": {
-    "check": "node --check lib/index.js && node --check lib/release-notes.js && node --check lib/client.js",
+    "check": "node --check lib/index.js && node --check lib/refresh-optimization.js && node --check lib/release-notes.js && node --check lib/client.js",
     "test": "node --test",
     "prepack": "npm run check && npm test"
   },
