@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Batch Plugin Upgrade",
+    "description": "Checks and updates third-party npm plugins and independently updatable official plugins through the Batch Update Plugins button. Version checks from this component or the DSH native scan can be reused for 10 minutes, with version selection, risk hints, release notes and sequential batch updates."
+  }
+}

@@ -2,7 +2,7 @@
 
 [简体中文](README.zh.md) · [MIT License](LICENSE) · [Changelog](CHANGELOG.md)
 
-A batch upgrade tool for DeepSeek Harness (DSH) plugins, displayed as **Batch Plugin Upgrade** (formerly *Better Plugin Management*). It adds a **Batch Update Plugins** button to the native **Plugins → My plugins** toolbar, immediately to the left of the native Refresh button. One dialog lets you review available upgrades for third-party npm plugins and official plugins (including official connectors and independently updatable plugins offered by the running DSH catalog), choose versions, read release notes, and update several plugins at once. The package also includes an independently switchable **Refresh Optimization** component that augments native Refresh and shares version-check results.
+A plugin management enhancement tool for DeepSeek Harness (DSH), displayed as **Better Plugin Management**, with its first batch-upgrade component named **Batch Plugin Upgrade**. It adds a **Batch Update Plugins** button to the native **Plugins → My plugins** toolbar, immediately to the left of the native Refresh button. One dialog lets you review available upgrades for third-party npm plugins and official plugins (including official connectors and independently updatable plugins offered by the running DSH catalog), choose versions, read release notes, and update several plugins at once. The package also includes an independently switchable **Refresh Optimization** component that augments native Refresh and shares version-check results.
 
 ![Batch update dialog](docs/screenshots/batch-update-dialog.png)
 
