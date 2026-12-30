@@ -1,7 +1,7 @@
 {
   "name": "dsh-better-plugin-management",
-  "version": "0.3.2",
-  "description": "Batch-update third-party npm and official DeepSeek Harness plugins from the Plugins page, share 10-minute check results with the native scan, and extend native refresh to detect official updates.",
+  "version": "0.4.1",
+  "description": "Batch-update third-party npm and official DeepSeek Harness plugins from the Plugins page with pre-update connectivity checks, per-plugin timeouts, stop/skip controls and DSH-version-bound check cache sharing with the native scan, and extend native refresh to detect official updates.",
   "author": "sleeepingbeee",
   "license": "MIT",
   "repository": {
@@ -55,7 +55,7 @@
     "access": "public"
   },
   "scripts": {
-    "check": "node --check lib/index.js && node --check lib/refresh-optimization.js && node --check lib/release-notes.js && node --check lib/client.js",
+    "check": "node --check lib/index.js && node --check lib/refresh-optimization.js && node --check lib/release-notes.js && node --check lib/preflight.js && node --check lib/client.js",
     "test": "node --test",
     "prepack": "npm run check && npm test"
   },

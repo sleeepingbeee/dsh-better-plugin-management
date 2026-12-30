@@ -4,6 +4,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { readFileSync } from 'node:fs';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   NAME,
   ROUTE_PREFIX,
@@ -2010,4 +2013,137 @@ test('模块导出契约：name、inject、createHandler、apply 与默认导出
   assert.equal(pluginDefault.apply, apply);
   assert.equal(NAME, 'dsh-better-plugin-management');
   assert.equal(ROUTE_PREFIX, '/api/dsh-better-plugin-management');
+});
+
+// ---------------------------------------------------------------------------
+// 九、更新前连通性预检路由
+// ---------------------------------------------------------------------------
+
+test('GET /preflight 返回 200 与服务报告，带安全响应头且不触发更新说明查询', async () => {
+  const report = {
+    ok: true,
+    checkedAt: 1700000000000,
+    problems: [
+      { name: 'dsh-continuous-mode', spec: 'https://github.com/acme/dsh-continuous-mode/releases/latest/download/pkg.tgz', kind: 'url', target: 'https://github.com/acme/dsh-continuous-mode/releases/latest/download/pkg.tgz', host: 'github.com', reachable: true, status: 200, error: null, timeout: false },
+    ],
+    unreachable: 0,
+  };
+  let checks = 0;
+  const service = createStubService();
+  const { port, close } = await startServer(createHandler(service, {
+    preflight: {
+      async check() {
+        checks += 1;
+        return report;
+      },
+    },
+  }));
+  try {
+    const res = await httpRequest({ port, path: `${ROUTE_PREFIX}/preflight` });
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.json, report);
+    assertJsonHeaders(res);
+    assert.equal(checks, 1);
+    assert.equal(service.calls.length, 0);
+
+    const second = await httpRequest({ port, path: `${ROUTE_PREFIX}/preflight?ts=123` });
+    assert.equal(second.status, 200);
+    assert.deepEqual(second.json, report);
+    assert.equal(checks, 2, '预检结果不缓存，每次请求都重新探测');
+  } finally {
+    await close();
+  }
+});
+
+test('预检服务缺失、抛错或返回非对象时返回 200 的降级报告', async () => {
+  const cases = [
+    [{}, 'preflight-unavailable'],
+    [{ preflight: { async check() { throw new Error('boom') } } }, 'preflight-failed'],
+    [{ preflight: { async check() { return null } } }, 'preflight-failed'],
+    [{ preflight: { async check() { return 'nope' } } }, 'preflight-failed'],
+  ];
+  for (const [options, code] of cases) {
+    const { port, close } = await startServer(createHandler(createStubService(), options));
+    try {
+      const res = await httpRequest({ port, path: `${ROUTE_PREFIX}/preflight` });
+      assert.equal(res.status, 200, code);
+      assertJsonHeaders(res);
+      assert.equal(res.json.ok, false, code);
+      assert.deepEqual(res.json.problems, [], code);
+      assert.equal(res.json.unreachable, undefined, code);
+      assert.equal(res.json.error.code, code);
+      assert.equal(typeof res.json.checkedAt, 'number');
+      assert.equal(typeof res.json.error.message, 'string');
+    } finally {
+      await close();
+    }
+  }
+});
+
+test('POST /preflight 命中通用 405，非本机 Host 命中 403，且都不调用预检服务', async () => {
+  let checks = 0;
+  const preflight = { async check() { checks += 1; return { ok: true, checkedAt: 1, problems: [], unreachable: 0 } } };
+  const { port, close } = await startServer(createHandler(createStubService(), { preflight }));
+  try {
+    const post = await httpRequest({ port, method: 'POST', path: `${ROUTE_PREFIX}/preflight` });
+    assert.equal(post.status, 405);
+    assert.equal(post.headers.allow, 'GET');
+    assert.equal(post.json.error.code, 'method-not-allowed');
+
+    const foreign = await httpRequest({ port, path: `${ROUTE_PREFIX}/preflight`, headers: { Host: 'evil.example' } });
+    assert.equal(foreign.status, 403);
+    assert.equal(foreign.json.error.code, 'forbidden');
+    assert.equal(checks, 0);
+  } finally {
+    await close();
+  }
+});
+
+test('apply 从 profileContext.dir 接线预检服务：扫描 profile 的 package.json 并返回真实结论', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-bpm-preflight-'));
+  try {
+    await writeFile(join(dir, 'package.json'), JSON.stringify({
+      dependencies: {
+        'registry-only': '^1.0.0',
+        'local-bundle': 'file:C:/bundles/local.tgz',
+        'linked-bundle': 'link:D:/skill',
+      },
+    }), 'utf8');
+    let captured;
+    const ctx = {
+      get(name) {
+        return name === 'profileContext' ? { dir, runtimeVersion: '0.4.1-alpha.1' } : undefined;
+      },
+      effect(callback, label) {
+        assert.equal(label, 'better-plugin-management: /api/dsh-better-plugin-management');
+        return callback();
+      },
+      webServer: {
+        register(options) {
+          captured = options;
+          return () => {};
+        },
+      },
+    };
+    apply(ctx);
+    const res = createFakeResponse();
+    await captured.handler(
+      {
+        socket: { remoteAddress: '127.0.0.1' },
+        headers: { host: '127.0.0.1:12345', 'sec-fetch-site': 'same-origin' },
+        method: 'GET',
+        url: `${ROUTE_PREFIX}/preflight`,
+      },
+      res,
+    );
+    assert.equal(res.statusCode, 200);
+    const report = JSON.parse(res.body);
+    assert.equal(report.ok, true);
+    assert.equal(report.profileDir, dir);
+    assert.deepEqual(report.problems, [], 'registry、file: 与 link: 依赖都不需要联网探测');
+    assert.equal(report.unreachable, 0);
+    assert.equal(typeof report.checkedAt, 'number');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
