@@ -1,140 +1,146 @@
 # dsh-better-plugin-management
 
-[简体中文](README.zh.md) · [MIT License](LICENSE) · [Changelog](CHANGELOG.md)
+[English](README.en.md) · [MIT License](LICENSE) · [更新日志](CHANGELOG.md)
 
-A plugin management enhancement tool for DeepSeek Harness (DSH), displayed as **Better Plugin Management**, with its first batch-upgrade component named **Batch Plugin Upgrade**. It adds a **Batch Update Plugins** button to the native **Plugins → My plugins** toolbar, immediately to the left of the native Refresh button. One dialog lets you review available upgrades for third-party npm plugins and official plugins (including official connectors and independently updatable plugins offered by the running DSH catalog), choose versions, read release notes, and update several plugins at once. The package also includes an independently switchable **Refresh Optimization** component that augments native Refresh and shares version-check results.
+DeepSeek Harness（DSH）的插件管理增强工具，插件显示名为 **插件管理增强**，其中用于批量更新的第一个组件名为 **批量升级插件**。它在原生插件管理页「我的」（已安装）顶部、原生「刷新」按钮左侧加入一个「批量更新插件」按钮，让你在一个窗口里查看可升级的第三方 npm 插件和官方插件（包括官方连接器与当前 DSH 配套清单指定的可独立升级插件）、选择版本、阅读更新内容，并一次更新多个插件。插件包同时附带独立的 **刷新优化** 组件，增强 DSH 原生「刷新」并共享版本检查结果。
 
-![Batch update dialog](docs/screenshots/batch-update-dialog.png)
+![批量更新弹窗](docs/screenshots/batch-update-dialog.png)
 
-![Actual batch update result](docs/screenshots/update-result.png)
+![真实批量更新结果](docs/screenshots/update-result.png)
 
-![Native refresh results reused by the batch dialog](docs/screenshots/native-cache-reuse.png)
+![原生刷新结果在批量弹窗中被复用](docs/screenshots/native-cache-reuse.png)
 
-## Features
+## 功能
 
-- **Native placement**: the button lives in the native installed-plugins toolbar, follows DSH theme tokens, does not hide or replace Refresh / Add plugin, and is localized in Chinese and English.
-- **DSH-version-bound ten-minute cache with native result sharing**: a click first reuses this plugin's own complete check when it is less than ten minutes old, the inventory is unchanged and it was recorded under the same running DSH version. When no complete result is available, it reads the version results that DSH's native Refresh obtained within the last ten minutes, again only when they were recorded under the same running DSH version. A shared entry is reused only for the same installed version and a fresh, valid native result; expired or corrupt entries, entries for another version and entries from another DSH version are ignored and rechecked. If the running DSH version cannot be read, neither cache is reused and no new cache is written. If every queried entry comes from that native scan, the dialog says **Reused DSH native check result** and makes no npm requests; this plugin only fills gaps that the native result does not cover. The inventory fingerprint includes installed third-party and official-connector names/versions plus catalog official targets, install sources and enabled states. Incomplete checks are never saved as this plugin's complete cache.
-- **Refresh Optimization component**: `cordis.patch.yml` registers two independently switchable components, **Batch Plugin Upgrade** and **Refresh Optimization**. With Refresh Optimization enabled, native DSH Refresh also includes installed, independently updatable official plugins whose version lags the running catalog target. It keeps the native version source, update buttons and compatibility safeguards; official connectors already use the native npm version check. Native version results, together with the running DSH version, are shared with Batch Plugin Upgrade's ten-minute reuse. Disabling Refresh Optimization restores native default behavior, including stopping the official-catalog additions and result sharing; Batch Plugin Upgrade can still perform and cache its own queries.
-- **Reported upgrade choices**: each third-party plugin and official connector shows its installed version and every higher version returned by the DSH plugin manager. Badges identify prereleases, deprecated versions, versions incompatible with this DSH and non-bundle packages; a note is shown when upstream omitted older candidates. Each official plugin paired with the running DSH catalog shows its installed version and the single official target supplied by that catalog, marked **Official** and **Official matched release**. Official connectors carry the **Official** badge, while their version list follows npm releases.
-- **Defaults that follow the source**: third-party plugins and official connectors default to the newest stable usable version; a plugin with only risky versions remains visible but unchecked, and non-bundle versions cannot be selected. A catalog-paired official target is checked by default even when its version has a prerelease tag. Built-in official plugins shipped with DSH are not listed and update with DSH itself.
-- **Per-plugin control**: choose a target version from a dropdown and tick individual plugins. Select all only selects currently installable entries.
-- **Lazy release notes**: every plugin has a **What's new** button for its chosen target version. The dialog requests notes only when expanded, prefers the GitHub Release whose tag exactly matches that version, and falls back gracefully to npm, repository and Releases links when no match or no metadata is available.
-- **Safe batching**: after explicit confirmation, selected plugins are updated sequentially. A failure does not stop other plugins. Third-party plugins and official connectors use native `updateBundle`. Only catalog-paired official plugins for which the running DSH provides `installTarget` use native `removeBundle` and `installBundle` to reinstall the matched version with their enabled state; a failed install attempts to restore the old version. This plugin updates itself last and only after all other selected plugins. Retry one failure or only the failed items afterwards; items whose old version could not be restored, or whose install outcome is uncertain, are clearly reported and excluded from in-place retry.
-- **Pre-update dependency connectivity check**: when the confirmation screen opens, before any update starts, the host reads the current profile's `package.json` and finds plugin dependencies installed from remote URL or Git specs, such as the `dsh-continuous-mode` GitHub `releases/latest` link that can stall DSH's whole-profile `pnpm install`. It probes each found remote address in parallel (HEAD, falling back to a Range GET when HEAD is rejected). Probes use an HTTP proxy configured in the host environment when available (`HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` and their lowercase forms, honoring `NO_PROXY`), and fall back on Windows to the system HTTP proxy setting; a dependency reachable through the proxy counts as reachable and does not block updating, and the dialog notes which proxy was used. If any is unreachable, the dialog explains that updating any plugin makes DSH resolve every dependency in the profile again, so these unreachable remote dependencies may make this update hang or fail, lists the affected dependencies and pauses updating. Fix your network and click **Check again**, or tick **I understand the risk and still want to update the selected plugins (ignoring unreachable remote dependencies)** to update the selected plugins anyway. Check results are never cached; if the check service itself is unavailable, the dialog only warns and updating stays possible.
-- **Per-plugin update timeout with live countdown**: each plugin has a three-minute default deadline, shown as a countdown for the current plugin in the updating dialog. When it passes, the plugin asks DSH to cancel that install request and waits up to 15 seconds more for a verdict, then reports a timeout failure for that plugin and continues with the next one. If the host actually finished the update by then, the real success or restart-required result is shown with a note that the deadline had elapsed. If cancellation is not confirmed within the grace period, the dialog warns that the plugin may still finish in the background.
-- **Skip or stop while updating**: during an update you can choose **Skip current plugin** or **Stop all updates**. Both ask for confirmation and warn that the host may not be able to interrupt a plugin that is being removed, restored or finishing installation (it can still complete in the background). Skipping records the current plugin as skipped and starts the next; stopping records it as stopped and never starts the remaining plugins. Skipped and stopped entries appear in the final summary and are excluded from failure retries.
-- **Native semantics preserved**: updates run through the DSH plugin manager remote API, without bypassing compatibility checks or version exemptions. Skipped build scripts reported by DSH are surfaced for manual approval in the native Plugins page; nothing is approved automatically.
+- **原生位置入口**：按钮融入 DSH 原生插件页工具栏，使用原生主题变量，不遮挡、不替换刷新或添加插件按钮；支持中文和英文界面。
+- **绑定运行中 DSH 版本的 10 分钟检查缓存与原生结果共享**：点击按钮时，优先复用本插件 10 分钟内、插件清单未变化且在同一 DSH 版本下生成的完整检查结果。若没有可用的完整结果，本插件会读取 DSH 原生「刷新」在 10 分钟内得到的版本检查结果，同样要求它是在当前 DSH 版本下记录的：已安装版本相同、原生结果新鲜有效且 DSH 版本一致才可复用；过期、损坏、安装版本或 DSH 版本不一致的结果都会被忽略并重新检查。读取不到当前 DSH 版本时，不读取也不写入任何缓存。全部可查询项都命中时弹窗会注明「已复用 DSH 原生检查结果」，并仍不发起 npm 请求；原生结果缺失的部分才由本插件补查。清单指纹包含已安装的第三方 npm 插件与官方连接器的名称/版本，以及目录配套官方插件的配套目标、安装来源和启用状态。不完整的检查不会写入本插件的完整缓存。
+- **刷新优化组件**：`cordis.patch.yml` 同时注册「批量升级插件」和「刷新优化」两个可独立启停的组件。启用「刷新优化」后，DSH 原生「刷新」也会把当前配套清单中版本落后、可独立升级的官方插件纳入扫描，并继续使用原生的版本来源、更新按钮与兼容性保护；官方连接器原本就走原生 npm 版本检查。原生扫描得到的版本结果连同当时的 DSH 版本会共享给「批量升级插件」的 10 分钟复用。关闭「刷新优化」时，原生刷新恢复默认行为，不再补充官方目录更新或共享结果；「批量升级插件」仍可自行查询并缓存。
+- **列出候选版本**：每个第三方插件及官方连接器显示当前版本和 DSH 插件管理器返回的全部更高版本，可以看到预发布、已弃用、与当前 DSH 不兼容、非插件包等风险标签；如果版本列表被上游截断，也会明确提示。目录配套的官方插件显示当前版本和当前 DSH 配套清单指定的一个官方目标版本，并带有「官方插件」「官方配套版本」标识；官方连接器带有「官方插件」标识，版本列表按 npm 发布计算。
+- **默认选择遵循来源**：第三方插件及官方连接器默认选中最新稳定可用版本；只有预发布、已弃用或不兼容版本时仍会显示该插件，但默认不勾选，由你决定是否尝试，非插件包不能选择。目录配套官方插件的目标由当前 DSH 的兼容配套清单选定，所以即使版本号带预发布标识也会默认勾选；随 DSH 安装包内置的官方插件不单独列出，随 DSH 一起升级。
+- **逐项版本选择**：每个插件可以单独勾选，并从下拉框切换目标版本；「全选」只会选中当前可安装的插件项。
+- **更新内容按需加载**：每个插件都有「更新内容」按钮。展开后按所选目标版本请求更新说明：优先显示精确匹配该版本的 GitHub Release 正文；没有 GitHub Release、仓库不在 GitHub、未命中或遇到限流时会优雅降级，仍然给出 npm 版本页、仓库与 Releases 链接。
+- **批量更新与失败隔离**：确认后按列表顺序逐个更新，某个插件失败不会中断其他插件。第三方插件和官方连接器调用原生 `updateBundle`；仅目录配套、由当前 DSH 提供 `installTarget` 的官方插件通过原生 `removeBundle` 和 `installBundle` 保持原启用状态重装配套版本，并在安装失败时尝试恢复旧版本。更新本插件自身时始终排在最后。完成后可重试单个失败项，也可只重试全部失败项；恢复失败或安装结果无法确认的项目会明确提示并排除在原位重试之外。
+- **更新前依赖连通性检查**：打开确认更新界面（任何更新开始之前）时，宿主读取当前 profile 的 `package.json`，找出通过远程 URL 或 Git 地址安装的依赖，例如会卡住 DSH 整个 profile 的 `pnpm install` 的 `dsh-continuous-mode` GitHub `releases/latest` 链接。插件会并行探测每个远程地址（HEAD，服务器拒绝 HEAD 时回退为带 `Range` 的 GET）。探测优先使用宿主环境变量配置的 HTTP 代理（`HTTPS_PROXY`、`HTTP_PROXY`、`ALL_PROXY` 及其小写形式，并遵循 `NO_PROXY`），未配置时在 Windows 上读取系统 HTTP 代理设置；经代理可达的依赖同样视为可访问，不会因此阻断更新，界面会注明检测所经的代理地址。只要存在无法访问的项，弹窗就会说明这些远程依赖并不在本次更新列表中，但 DSH 安装任意插件时都会重新解析它们、可能导致更新卡住或失败，并逐项列出受影响的依赖、暂停更新；你可以检查网络后点「重新检查」，或勾选「我了解风险，仍要继续更新已选中的插件（忽略无法访问的远程依赖）」后继续更新已选中的插件。检查结果不会缓存；检查服务本身不可用时只显示提示，不阻止更新。
+- **单插件更新超时与倒计时**：每个插件默认 3 分钟超时，更新窗口实时显示当前插件的剩余倒计时。超时后插件会向 DSH 请求取消当前插件的安装请求，并最多再等 15 秒宽限；随后把该插件记为超时失败并继续下一个。若宿主在此期间实际完成了更新，则如实显示成功或需要重启的结果并注明超时已过。若宽限期内仍未确认取消，会提示该插件可能仍在后台继续。
+- **更新中跳过或停止**：更新运行期间可以点击「跳过当前插件」或「停止全部更新」，两者都会先弹出确认警告，说明宿主不一定能立即中断正在移除、恢复或收尾的插件（它仍可能在后台完成）。确认跳过后当前插件记为已跳过并继续下一个；确认停止后当前插件记为已停止，剩余插件不再开始更新。两者都会计入最终结果统计，并且不会被失败重试操作重试。
+- **不替你做有风险的决定**：更新通过 DSH 原生插件管理器执行，不绕过兼容性检查或版本豁免；如果原生结果显示有构建脚本待批准，弹窗会提示，不会自动批准。
 
-## Requirements
+## 环境要求
 
-- Verified on DeepSeek Harness `0.4.0-rc.1` and `0.4.1-alpha.1` desktop. DSH must expose the plugin manager `listBundles`, `listVersions` and `updateBundle` remote methods; updating catalog-paired official plugins also requires `removeBundle` and `installBundle`, and interrupting a running update tries the native `cancelInstall` method. Client slots, localization and the native Refresh version-check flow are required as well. Refresh Optimization wraps the client's current plugin-manager remote object, restores it when the plugin is disabled or disposed, and targets the verified DSH versions; compatibility with future DSH releases that change those internals is not guaranteed. Cache version binding reads the running version from the Web boot manifest (`window.__DSH_BOOT__.release.version`) and falls back to fresh checks when it is absent. The pre-update dependency connectivity check gets the profile directory from DSH's `profileContext`; when it is missing the dialog reports the check as unavailable without blocking updates. Connectivity probes can go through an HTTP proxy: the host environment's `HTTPS_PROXY`, `HTTP_PROXY` and `ALL_PROXY` (including lowercase forms) are checked first, honoring `NO_PROXY`; on Windows the system HTTP proxy setting is used when no environment proxy is configured. SOCKS proxies and PAC scripts are not supported. Proxy credentials may be embedded in the proxy URL; they are never shown in the report and are not forwarded to the target site.
-- Node.js 22+ in the DSH host runtime. No runtime dependencies and no build step.
-- Third-party plugins and official connectors are selected from entries DSH classifies as installed and updating from the npm registry. Connectors whose names start with `@deepseek-ai/dsh-` are labelled official in the interface but keep the native npm update path. Catalog-paired official plugins are handled only when DSH classifies them as installed, removable, not built into the installation (independently updatable), not read-only, and provides a valid `installTarget`. Git or local plugins and built-in official components are excluded.
+- DeepSeek Harness `0.4.0-rc.1` 上完成桌面端验证，`0.4.1-alpha.1` 针对本版本重新验证；`0.4.2` 适配了 `0.4.1-alpha.2` 的 Cordis 生命周期变更（函数插件的 `apply()` 只允许返回空值或有效 effect）。DSH 需要提供插件管理器的 `listBundles`、`listVersions`、`updateBundle` 远程接口（更新目录配套官方插件时还需要 `removeBundle`、`installBundle`；中断正在进行的更新时会尝试原生 `cancelInstall`），以及客户端槽位、本地化服务与原生刷新的版本检查流程。「刷新优化」通过包裹客户端当前的插件管理器远程对象接入原生刷新，并在插件停用或卸载时恢复；它针对下文所列的已验证版本设计，尚不能保证兼容未来改变内部接口的 DSH 版本。缓存版本绑定读取网页启动清单中的 `window.__DSH_BOOT__.release.version`，读取不到时自动降级为每次重新检查。更新前依赖连通性检查通过 DSH 的 `profileContext` 取得当前 profile 目录，缺失时会提示检查暂不可用但不阻止更新。连通性探测支持经 HTTP 代理访问：优先读取宿主环境的 `HTTPS_PROXY`、`HTTP_PROXY`、`ALL_PROXY`（含小写）并遵循 `NO_PROXY`；在 Windows 上未配置时读取系统 HTTP 代理设置；不支持 SOCKS 代理与 PAC 自动配置脚本。代理需要认证时可以把凭据写在代理 URL 中，凭据不会出现在报告中，也不会发送给目标站点。
+- 插件在 DSH 自带的 Node.js 运行环境中执行；宿主要求 Node.js 22 或更高版本，无第三方运行时依赖，无需构建步骤。
+- 第三方插件与官方连接器取自 DSH 判定为「已安装、更新来源为 npm registry」的条目；其中名称以 `@deepseek-ai/dsh-` 开头的连接器在界面标记为官方，但仍走原生 npm 更新通道。目录配套官方插件仅处理 DSH 判定为「已安装、可移除、非随安装包内置（可独立升级）、无只读限制」且提供有效 `installTarget` 的条目。Git 来源、本地路径、随安装包内置的官方组件不在更新范围内。
 
-## Installation
+## 安装
 
-1. Open **Plugins** in DSH and choose **+ Add plugin**.
-2. Search for and install `dsh-better-plugin-management`; on a development machine you can also install an `npm pack` tarball through the local-file option.
-3. Enable it if it is not active. Its details list two components, **Batch Plugin Upgrade** and **Refresh Optimization**. Keep both enabled to augment native Refresh; disable Refresh Optimization if you only want the standalone batch dialog.
-4. Open **Plugins → My plugins**. **Batch Update Plugins** appears immediately left of Refresh.
+1. 打开 DSH 的 **插件** 页面，点击右上角 **+ 添加插件**。
+2. 搜索并安装 `dsh-better-plugin-management`；在开发机上也可以通过「从本地文件安装」选择 `npm pack` 生成的 `.tgz`。
+3. 如果安装后插件尚未启用，请在插件详情中启用。详情会列出两个组件：**批量升级插件** 与 **刷新优化**；需要增强原生刷新时保持两者都启用，只使用独立批量弹窗时可单独关闭「刷新优化」。
+4. 回到 **插件 → 我的**，在顶部「刷新」左边就能看到 **批量更新插件**。
 
-## Usage
+## 使用
 
-### Check cache and dialog
+### 检查与弹窗
 
-On each click the plugin reads DSH's installed plugin inventory and the running DSH version, then checks its own persisted complete result first. If that result is under ten minutes old, the inventory is unchanged and it was recorded under the same running DSH version, the dialog opens immediately. Otherwise it consults the native version results recorded by Refresh Optimization when that component is enabled, the entry is under ten minutes old, the installed version matches and the entry was recorded under the same running DSH version. Entries without a fresh matching native result are queried from the npm registry. If the running DSH version cannot be read, neither cache is reused and no new cache is written. Catalog-paired official plugins are not looked up on npm: the running DSH catalog's `installTarget` is compared with the installed version. **Recheck** bypasses both caches and performs fresh queries. Changing DSH versions therefore always triggers fresh checks for both caches.
+点击 **批量更新插件**。插件先读取 DSH 的已安装插件清单与当前运行的 DSH 版本，再判断是否可以复用本插件的完整检查结果，或读取「刷新优化」记录的原生版本检查结果：
 
-- A partial check with per-plugin errors is shown but not cached; retry the failed lookups to complete it.
-- When upgrades exist, the dialog shows the updatable and selected counts followed by the plugin rows. Plugins whose lookup failed are listed separately with the reason and a retry action, while successfully checked rows remain available.
-- If there is nothing to upgrade and no check failed, the dialog says so, shows how many independently updatable plugins were checked, and offers a fresh check. When official entries are present, it also explains that built-in official plugins are not listed separately.
+- 本插件的完整缓存有效（10 分钟内、清单未变化，且记录的 DSH 版本与当前运行版本相同）时立即打开窗口，不发起新的版本查询。
+- 本插件缓存不可用时，对于已启用「刷新优化」、安装了相同版本、在 10 分钟有效期内且记录的 DSH 版本与当前版本相同的原生结果，直接复用而不再次访问 npm；原生结果缺失、过期、安装版本或 DSH 版本不一致，或可检查清单发生变化时，才逐个向 npm 查询第三方插件与官方连接器的候选版本。目录配套官方插件不查询 npm，而是比较当前 DSH 配套清单的 `installTarget` 与已安装版本。查询期间窗口显示进度；点击「重新检查」会忽略这两类缓存并重新查询。
+- 运行中 DSH 的版本无法读取时，不读取也不写入任何缓存，每次都重新检测；DSH 升级到新版本后，旧版本留下的两类缓存都不再复用。
+- 个别插件查询失败时，其余结果照常显示，并可以单独重试失败的查询；这次不完整的结果不会写入 10 分钟缓存。
 
-### Selecting and updating
+- 有可升级插件时，顶部显示可更新数量和已选数量，并列出每个候选插件；没有候选但有插件检查失败时，成功检查的插件结果仍可使用。
+- 没有任何可升级插件且没有检查失败时，会明确告诉你已经是最新状态，并显示本次检查过的可独立更新插件数量；官方插件存在时，弹窗还会说明内置官方插件不单独列出。
+- 每个可更新插件显示插件名、已安装版本、目标版本下拉框、来源与风险标签和「更新内容」按钮；有检查失败的插件会附带失败原因与重试按钮。
 
-1. Tick the plugins to update and pick a target version for each if needed.
-2. **Select all** ticks every currently installable entry; clicking again clears the selection.
-3. **Update selected** opens a confirmation list of exact package names and target versions; official entries carry an **Official** badge. Opening it also runs the pre-update connectivity check described below. Nothing changes until you confirm.
-4. Updates execute one at a time, with live progress, a per-plugin timeout countdown and controls to skip the current plugin or stop all updates. Keep DSH open. Progress and results live only in the current page state and are lost if the page reloads. Updating this plugin itself may reload the interface, so the dialog state may not survive; reopen it after a reload to verify installed versions. Some updates require a DSH restart.
-5. Results distinguish success, failure, restart-required, skipped and stopped. You can retry one eligible failure or retry all eligible failures. Retries skip ineligible items, skipped or stopped entries and keep this plugin last.
-6. For third-party plugins and official connectors, the native update flow handles restoring the previous version. If that restore also fails, the item explains that the plugin may now be uninstalled and asks you to check and reinstall it on the native Plugins page; no in-place retry or build-script approval prompt is offered for it. For catalog-paired official plugins, a failed install attempts to restore the old version with its enabled state. A successful restore is reported and the row can be retried; a failed restore or uncertain install outcome is reported as possibly incomplete, is not retried automatically, and should be checked and handled on the native Plugins page after a fresh check.
-7. Native failure codes are mapped to specific Chinese/English explanations where known, while retaining the diagnostic and error code for troubleshooting.
+### 选择与更新
 
-### Pre-update dependency connectivity check
+1. 勾选要更新的插件，必要时为每个插件切换目标版本。
+2. 点击 **全选** 可以选中所有可安装的插件项；再次点击取消全选。
+3. 点击 **更新所选** 进入确认列表，列表展示最终包名和目标版本；官方插件还会带有「官方插件」标识。打开这个界面就会开始下文所述的更新前依赖连通性检查；确认后才会真正修改。
+4. 更新期间不要关闭 DSH。每完成一项会立即刷新状态，界面同时显示当前插件的超时倒计时，以及跳过当前插件或停止全部更新的按钮。更新其他插件时，进度与结果只保存在当前页面状态中，页面重新加载后会丢失；更新本插件自身时可能触发界面重载，弹窗状态也可能无法保留。需要时可在重载后重新打开弹窗核对版本。
+5. 完成后查看每个插件的结果：结果分为成功、失败、需要重启生效、已跳过和已停止。可以点击失败项旁的 **重试此项**，或 **重试失败项**；重试只会触碰可重试的失败项，不包含已跳过或已停止的项目，本插件仍然最后执行。
+6. 第三方插件与官方连接器由 DSH 原生更新流程负责恢复旧版本；如果恢复也失败，插件当前可能已卸载，此时不会提供原地重试或构建脚本批准提示，请到原生插件页确认并重新安装。目录配套官方插件安装失败会自动尝试恢复并保留原启用状态，恢复成功后会说明旧版本已恢复并允许重试；恢复失败，或移除后安装结果无法确认时，会提示当前状态可能不完整、不提供自动重试，请重新检查后到原生插件页处理。
+7. 原生管理器会按失败原因返回更具体的中文/英文说明（例如不兼容、插件正在使用、批准信息过期）；错误码和诊断信息仍会保留，便于排查。
 
-When you open the confirmation list, the host reads the current profile's `package.json` and finds dependencies installed from remote addresses: HTTP/HTTPS URLs, `git+https://`, `git://`, `git+ssh://`, `ssh://`, `github:owner/repo`, `gitlab:`/`bitbucket:` shortcuts and similar Git specs. Registry versions, `file:`, `link:`, `portal:`, `workspace:`, `npm:`, `catalog:`, `patch:`, `yarn:`, `pnpm:` and `bun:` specs are ignored. This is the same class of dependency as the `dsh-continuous-mode` GitHub `releases/latest` link behind the plugin-install stall: every DSH plugin install runs a profile-wide `pnpm install`, so a remote URL that cannot be reached can block unrelated plugin installs and updates, even when that dependency is not one of the selected updates.
+### 更新前依赖连通性检查
 
-Each found dependency is probed in parallel with a HEAD request, falling back to a GET with `Range: bytes=0-0` when the server rejects HEAD. A 2xx or 3xx response counts as reachable. The preflight runs through this plugin's local read-only route `GET /api/dsh-better-plugin-management/preflight`, is never cached and writes no logs; URL credentials are stripped from the report.
+点击 **更新所选** 打开确认列表时，宿主读取当前 profile 的 `package.json`，找出通过远程地址安装的依赖：HTTP/HTTPS URL、`git+https://`、`git://`、`git+ssh://`、`ssh://`、`github:owner/repo`、`gitlab:`/`bitbucket:` 简写及类似 Git 地址。registry 版本以及 `file:`、`link:`、`portal:`、`workspace:`、`npm:`、`catalog:`、`patch:`、`yarn:`、`pnpm:`、`bun:` 前缀会被忽略。这类依赖与导致插件安装卡住的 `dsh-continuous-mode` GitHub `releases/latest` 链接性质相同：DSH 每次安装插件都会对整个 profile 运行一次 `pnpm install`，所以无法访问的远程 URL 会阻塞其他无关插件的安装与更新，即使该依赖本身并不在本次更新列表中。
 
-Probes prefer an HTTP proxy configured for the host: `HTTPS_PROXY`/`https_proxy`, `ALL_PROXY`/`all_proxy` and `HTTP_PROXY`/`http_proxy` environment variables are checked first (honoring `NO_PROXY`/`no_proxy`); on Windows, when no environment proxy is configured, the system proxy setting is read from `Internet Settings` (`ProxyEnable`/`ProxyServer`). Only HTTP proxy addresses are supported (the `http://` prefix may be omitted, and proxy credentials may be embedded in the URL); SOCKS proxies and PAC scripts are not supported. A dependency reached through the proxy counts as reachable and does not block updating; the dialog and report note which proxy was used, without credentials. Direct probes time out after 6 seconds by default; proxied probes allow 15 seconds because the first proxy tunnel or cold start can be slow. Timed-out or failed items can be re-probed with **Check again** once the network is ready.
+每个找到的依赖都会并行探测：先发 HEAD 请求，服务器拒绝 HEAD 时回退为带 `Range: bytes=0-0` 的 GET；2xx 或 3xx 视为可访问。检查通过本插件只读的本机路由 `GET /api/dsh-better-plugin-management/preflight` 执行，结果不缓存、不写日志，报告与错误信息中的 URL 凭据会被移除。
 
-- If there are no remote dependencies, or all are reachable (including through a proxy), the dialog reports that the check passed. Even when the check passes, it explains why the check is needed: every plugin install makes DSH re-resolve all profile dependencies, and a GitHub or remote-URL dependency that cannot be reached can stall, slow down or time out the update even when the plugins being updated are unrelated.
-- If any is unreachable, the dialog lists each one with **Unreachable** (or **Unreachable via proxy** when a proxy was used) and pauses updating until you tick **I understand the risk and still want to update the selected plugins (ignoring unreachable remote dependencies)**. The warning explains that the unreachable dependencies are not part of this update list, but DSH still resolves them while installing: continuing does not fix the network, and the selected plugins may still time out or fail to update. **Check again** reruns the probes manually after you fix the network or proxy. Dependencies reachable through the proxy are marked **Reachable via proxy** and are not counted as unreachable.
-- If the dependency connectivity check is unavailable or fails, the dialog warns that it could not be verified but does not block updating.
+探测会优先使用宿主环境中配置的 HTTP 代理：先读取 `HTTPS_PROXY`/`https_proxy`、`ALL_PROXY`/`all_proxy`、`HTTP_PROXY`/`http_proxy` 等环境变量并遵循 `NO_PROXY`/`no_proxy`；在 Windows 上未配置环境变量时，读取系统代理设置（`Internet Settings` 的 `ProxyEnable`/`ProxyServer`）。仅支持 HTTP 代理地址（可省略 `http://` 前缀，也可包含代理认证凭据），不支持 SOCKS 代理与 PAC 自动配置脚本。经代理成功访问的依赖同样视为可访问，不会触发更新前的阻断；界面和报告会注明检测所经的代理地址（不含任何凭据）。直连探测默认 6 秒超时，经代理探测默认放宽到 15 秒（代理首次连接或冷启动可能较慢）；超时或失败的项可在网络就绪后点「重新检查」。
 
-### Per-plugin timeout, skipping and stopping
+- 没有远程依赖，或全部可访问（含经代理可访问）时，弹窗会说明依赖检查通过，可以开始更新；并且即使检查通过，也会解释为什么要做这项检查：DSH 安装任意插件时都会重新解析整个 profile 的依赖，只要其中有通过 GitHub 或远程 URL 下载的依赖，网络或代理不通就可能让更新卡住、变慢或超时，哪怕本次要更新的插件与它无关。
+- 存在无法访问的项时，弹窗会逐项标出「无法访问」（经代理仍不可达的项标为「经代理无法访问」），并暂停更新，直到勾选「我了解风险，仍要继续更新已选中的插件（忽略无法访问的远程依赖）」。提示会说明这些远程依赖并不在本次更新列表中，但 DSH 安装时仍会解析它们，继续更新不会修复网络，已选中的插件更新仍可能超时或失败；修复网络或代理后可用「重新检查」手动重新探测。经代理可达的项会标为「经代理访问正常」，不会算作无法访问。
+- 检查服务不可用或失败时，弹窗只提示依赖连通性检查暂不可用，不阻止更新。
 
-Each plugin update has a three-minute deadline, and the updating dialog shows the remaining countdown for the current plugin. When it passes, the plugin asks DSH to cancel that install request and waits up to 15 seconds for a verdict, then reports a timeout failure for the current plugin and continues with the next. If DSH finishes the update after the deadline, the real success or restart-required result is shown with a note that the timeout had elapsed. If DSH does not confirm cancellation within the grace period, the dialog reports the timeout and warns that the plugin may still finish in the background.
+### 单插件超时、跳过与停止
 
-While an update is running, **Skip current plugin** and **Stop all updates** are available. Both open a confirmation warning that the host may not be able to interrupt a plugin that is being removed, restored or finishing installation, so it may still complete in the background.
+每个插件的更新默认限时 3 分钟，更新窗口实时显示当前插件的剩余倒计时。超时后插件会向 DSH 请求取消当前插件的安装请求，并最多再等 15 秒宽限，然后把该插件记为超时失败并继续更新下一个插件。若 DSH 在超时后实际完成了更新，则如实显示成功或需要重启生效的结果，并注明超时已过。若 DSH 没有在宽限期内确认取消，界面会报告超时并提示该插件可能仍在后台继续完成。
 
-- Skipping records the current plugin as **Skipped** and moves on to the next plugin.
-- Stopping records the current plugin as **Stopped** and never starts the remaining plugins; the final summary counts them as skipped or not run.
-- Skipped and stopped entries are never retried by the failure-retry actions.
+更新运行期间可以使用 **跳过当前插件** 和 **停止全部更新**，两者都会先弹出确认警告：宿主不一定能立即中断正在移除、恢复或安装收尾的插件，它仍可能在后台完成。
 
-### Risk badges
+- 跳过会把当前插件记为 **已跳过**，并继续更新下一个插件。
+- 停止会把当前插件记为 **已停止**，剩余未开始的插件不会更新，并在最终统计中计入跳过或未执行。
+- 已跳过和已停止的条目不会被失败重试操作重试。
 
-| Badge | Meaning |
+### 风险标签
+
+| 标签 | 含义 |
 | --- | --- |
-| Prerelease | The version carries a prerelease identifier and might be unstable. |
-| Deprecated | npm marks that version deprecated; hover for the message. |
-| Incompatible | DSH considers it incompatible with the running host; an explicit attempt may still be refused by the native check. |
-| Not a bundle | The package version does not ship a DSH plugin bundle and cannot be selected. |
+| 预发布 | 版本号带预发布标识，可能不稳定。 |
+| 已弃用 | npm 元数据将该版本标记为 deprecated；悬停可看说明。 |
+| 不兼容 | DSH 插件管理器判定该版本与当前 DSH 不兼容；手动尝试仍可能被原生检查拒绝。 |
+| 非插件包 | 该版本不包含 DSH 插件包，不能选择。 |
 
-A catalog-paired official target displays an **Official matched release** badge instead of the generic stable/prerelease risk badges: the running DSH catalog selected that release, so a prerelease version can still be the correct matched target. Official connectors choose versions from npm releases and keep the generic stable and prerelease badges and default-selection rules used for third-party plugins.
+目录配套官方插件的目标版本旁显示「官方配套版本」而不是通用的稳定/预发布风险标签，因为该版本由当前 DSH 的配套清单选定，即使版本号带预发布标识也可能是正确的配套版本。官方连接器按 npm 发布选择版本，仍显示通用的稳定、预发布等标签，默认选择规则也与第三方插件一致。
 
-### Release notes
+### 更新内容
 
-The dialog calls the local `GET /api/dsh-better-plugin-management/release-notes?name=<package>&version=<version>` route only for a version you expand. The host reads that exact version's npm manifest, requires a GitHub repository URL, and searches GitHub Releases for an exact tag match (so `1.2.30` never matches `1.2.3`). Drafts are skipped.
+点击某项的 **更新内容**：
 
-A match shows the release title, publish time, plain-text body, GitHub Release, npm, repository and Releases links. The body is truncated at 60,000 characters with a visible notice. It is rendered as inert text, never parsed as HTML or executed as Markdown.
+1. 弹窗向本机宿主路由 `GET /api/dsh-better-plugin-management/release-notes?name=<包名>&version=<版本>` 请求说明，只显示你实际点开并选择了目标版本的插件。
+2. 宿主读取 npm 上该精确版本的 `repository` 元数据，仅当它指向 GitHub 时，再向 GitHub Releases API 查找 tag 与该版本精确匹配的正式发布（不会把 `1.2.30` 错配为 `1.2.3`）。
+3. 命中后显示发布标题、发布时间、原文正文、GitHub Release 链接，以及 npm、仓库和 Releases 链接。正文最多展示 60000 个字符，超出部分会截断并提示；正文只作为纯文本显示，不会解析为 HTML 或执行 Markdown。
+4. 未命中或上游查询失败时，显示简短原因和仍然可用的外部链接。只有弹窗访问本机说明接口本身失败时，才提供「重试」。
 
-A graceful fallback still shows links and explains whether the repository metadata is missing, not on GitHub, the registry lookup failed, no release matched, GitHub was rate-limited or unauthorized, or the request timed out. Only a transport failure reaching this plugin's own local route displays a retry button.
+说明内容在宿主内存中缓存 10 分钟，降级结果缓存 30 秒，最多保留 200 条；再次展开同一目标版本不会重复请求。切换目标版本会按新版本加载。
 
-The host caches successful notes for 10 minutes, fallbacks for 30 seconds, and keeps at most 200 entries. Expanding a different target version fetches notes for that version.
+## 更新说明与访问令牌
 
-## GitHub token
-
-Unauthenticated GitHub API limits are low. To raise them, set one of the following environment variables in the environment that starts DSH. The first non-empty value is used:
+公共 GitHub API 对未认证请求有较低的每小时限额。若希望获得更高限额，可在启动 DSH 的环境中设置下列任一变量，插件按顺序读取第一个非空值：
 
 1. `DSH_BETTER_PLUGIN_MANAGEMENT_GITHUB_TOKEN`
 2. `DSH_GITHUB_TOKEN`
 3. `GITHUB_TOKEN`
 4. `GH_TOKEN`
 
-The token is sent only to `https://api.github.com`, never to npm, never written to responses, logs, browser storage or UI errors. The plugin does not read `gh` CLI credentials. A token is optional; without one, rate-limited lookups fall back to links.
+令牌只随请求发送给 `https://api.github.com`，不会发送给 npm，不会写入响应、日志、浏览器存储或错误提示。本插件不会读取或使用 `gh` 命令行登录状态。没有令牌也完全可用，只是更容易遇到 GitHub 限流并显示降级链接。
 
-## Privacy and network
+## 隐私与网络
 
-- No telemetry, remote scripts, remote fonts or remote styles. The entire UI ships inside the package.
-- Version checks and installations are performed by DSH's native plugin manager through its remote API, including the native remove/install methods for catalog-paired official plugins, the native update method for official connectors and the native cancel method for stopping a current update. The host contacts npm and GitHub directly only for release notes you request. The preflight route reads only the current profile's `package.json` and sends HEAD (or Range GET) probes to the remote dependency addresses found there; when an HTTP proxy is configured for the host, probe requests go through that proxy, and proxy credentials are used only to authenticate to the proxy, never forwarded to the target site and never written to the report, UI or logs. The health route makes no external requests.
-- With Refresh Optimization enabled, this plugin only wraps DSH plugin-manager remote calls in the browser and shares the native refresh version results with the batch dialog. It does not rewrite DSH installation files or relax native compatibility checks. Browser `localStorage` stores this plugin's last complete check (installed names and versions, the DSH version that produced it, catalog official targets and install sources, enabled states, candidate version and risk metadata, check time and inventory fingerprint) and the native version results (including their DSH version) and scan time. Neither cache contains tokens or release-note bodies.
-- The release-notes and preflight host routes accept only loopback requests with a valid Host, non-cross-site fetch metadata and, when present, a same-host Origin. They do not proxy arbitrary URLs; release notes contact only fixed npm registry and GitHub API origins, and preflight contacts only the remote dependency addresses found in the profile manifest.
+- 不收集遥测，不加载远程脚本、字体或样式，所有界面代码都在插件包内。
+- 更新版本查询与更新安装由 DSH 原生插件管理器通过其远程接口完成（目录配套官方插件使用原生的移除、安装接口，官方连接器使用原生更新接口，中断当前更新时尝试原生取消接口）。本插件仅在用户主动打开更新说明时，由宿主直接请求 npm registry 与 GitHub API。更新前自检路由只读取当前 profile 的 `package.json`，并向其中找到的远程依赖地址发送 HEAD（或回退为带 `Range` 的 GET）探测请求；发现宿主配置了 HTTP 代理时，探测请求会经该代理发出，代理凭据只用于向代理认证，不会转发给目标站点，也不会写入报告、界面或日志；健康检查路由不访问外网。
+- 启用「刷新优化」时，本插件只在浏览器端包裹 DSH 的插件管理器远程调用，把原生刷新看到的版本结果共享给批量弹窗；不会改写 DSH 安装文件，也不会改变原生更新的兼容性判定。浏览器 `localStorage` 保存本插件最近一次完整检查的缓存（已安装插件名称与版本、产生缓存时的 DSH 版本、目录配套官方目标与来源、启用状态、候选版本及风险元数据、检查时间和插件清单指纹），以及原生刷新得到的版本检查结果（含当时的 DSH 版本）与检查时间；这些数据不包含令牌或更新说明正文。
+- 更新说明与更新前自检宿主接口只接受本机回环地址、合法 Host、非跨站请求以及（如存在）同源 Origin；不转发任意 URL。更新说明只请求 npm registry 与 GitHub API 的固定地址，更新前自检只探测当前 profile 清单中声明的远程依赖地址。
 
-## Limitations
+## 已知限制
 
-- Candidate versions for third-party plugins and official connectors come entirely from native `listVersions`; the plugin cannot show versions omitted upstream and only reports the omitted count. Catalog-paired official plugins can only target the single official version supplied by the running DSH catalog, not choose other higher versions as npm packages can.
-- Refresh Optimization relies on DSH `0.4.0-rc.1` native refresh and desktop remote-call behavior. If a DSH upgrade changes those internals or the version-result format, the native augmentation may stop working and this plugin will need an update; compatibility with future DSH releases is subject to verification.
-- GitHub release lookup depends on npm repository metadata and tag conventions. Private repositories, missing Releases or repository fields, non-GitHub hosts or non-matching tags produce fallback links.
-- Updates are sequential. DSH controls module hot replacement and restart behavior; this plugin never restarts DSH automatically.
-- No user-requested downgrade, manual rollback, automatic build-script approval or npm configuration management is provided. The only rollback attempt is the restore of the previous official version after a failed install described above; use native DSH for other operations.
-- The release-notes route accepts loopback requests only. If the DSH Web GUI is opened from another machine on the LAN or through a non-loopback address, expanding release notes returns 403; open the GUI on the host running DSH.
-- Do not run batch updates from multiple browser tabs or windows at once. The check cache is designed for a single-page flow; an older dialog in another window is not synchronized, and the native version check rejects a duplicate update, but stale status text may remain in that window.
-- The pre-update dependency connectivity check covers only remote URL and Git dependencies declared in the current profile's `package.json`; it cannot see registry packages, private registries that need credentials, or transitive dependencies. Probes use HEAD with a Range GET fallback, so a host that rejects both can be reported unreachable even though pnpm might download from it; the explicit risk confirmation for updating the selected plugins remains available. Credentials embedded in a dependency URL are stripped and not used for probing. Proxy detection supports HTTP proxy addresses only, not SOCKS proxies or PAC scripts; on Windows only the static proxy registry values are read (not the `ProxyOverride` bypass list or per-connection settings). Proxied HTTPS probes do not verify the target certificate because they carry no plugin credentials or authentication data; a misconfigured or unavailable host proxy can make an otherwise reachable dependency appear unreachable, so adjust the host environment variables or `NO_PROXY`, or tick the risk confirmation to continue updating.
-- Per-plugin timeout and cancellation depend on DSH's host behavior: an install that has already entered removing, restoring or finalising phases may not be interruptible. After a skip, stop or timeout the plugin can still finish in the background; check its state on the native Plugins page. The defaults are three minutes per plugin plus up to 15 seconds of cancellation grace.
-- Cache reuse depends on the running DSH version from the Web boot manifest (`window.__DSH_BOOT__.release.version`). A DSH build that publishes no version gets no cache reuse or persistence and checks again on every click.
+- 第三方插件与官方连接器的版本信息完全依赖 DSH 原生 `listVersions`。如果上游只返回部分更高版本，插件无法显示未返回的版本，只能提示有版本被省略。目录配套官方插件只显示当前 DSH 配套清单提供的单个官方目标，不能像 npm 包那样选择其他更高版本。
+- 「刷新优化」依赖 DSH `0.4.0-rc.1` 的原生刷新与桌面端远程调用实现。DSH 更新后若内部接口或版本检查结果格式变化，原生增强可能失效，需要更新本插件；已发布版本与未来 DSH 的兼容性以实际验证为准。
+- GitHub Release 的识别依赖仓库元数据和 tag 命名习惯；私有仓库、没有 Release、没有 `repository` 字段、非 GitHub 仓库或 tag 不符合版本格式时，只显示降级链接。
+- 批量更新串行执行，且更新时界面刷新由 DSH 的模块热替换或重启策略决定；需要宿主重启的更新不会自动重启 DSH。
+- 本插件不提供用户主动选择版本降级、手动回滚、自动批准构建脚本或 npm 配置管理；更新失败时只做上文所述的旧版本恢复尝试，其他操作请在 DSH 原生插件页完成。
+- 更新说明接口只接受本机回环访问。若通过局域网地址或其他非回环地址打开 DSH Web GUI，展开「更新内容」会收到 403；请从运行 DSH 的本机打开界面。
+- 请勿同时在多个浏览器标签页或窗口中执行批量更新。检查缓存面向单页面流程设计；切换窗口后旧弹窗不会自动同步，另一个窗口的更新会由原生版本检查拒绝，但可能留下过时提示。
+- 更新前依赖连通性检查只覆盖当前 profile 的 `package.json` 中声明的远程 URL 与 Git 依赖，无法发现 registry 包、需要凭据的私有仓库或传递依赖的问题。探测使用 HEAD 并在被拒绝时回退为带 `Range` 的 GET，个别拒绝这两种请求的主机可能被报告为无法访问，即使 pnpm 实际可以下载；此时仍可勾选风险确认项继续更新已选中的插件。依赖 URL 中的凭据会被移除，也不会用于探测。代理检测只支持 HTTP 代理地址，不支持 SOCKS 代理与 PAC 自动配置脚本；Windows 系统代理只读取注册表中的 `ProxyEnable`/`ProxyServer`（存在多个协议条目时优先 HTTP/HTTPS），不读取 `ProxyOverride` 绕过列表，也忽略 PAC 自动配置脚本。经代理探测使用目标主机的 TLS 连接但不验证其证书，因为探测请求不携带任何插件凭据或认证信息；如果宿主代理已被错误配置或不可用，原本直连可达的依赖可能被报告为无法访问，可以用宿主环境变量或 `NO_PROXY` 调整，或勾选风险确认项继续更新。
+- 单插件超时与取消取决于 DSH 宿主行为：已经进入移除、恢复或安装收尾阶段的安装可能无法中断；跳过、停止或超时后，插件仍可能在后台完成，请稍后在原生插件页确认状态。默认限时为每个插件 3 分钟，另加最多 15 秒取消宽限。
+- 缓存的版本绑定依赖网页启动清单中的 `window.__DSH_BOOT__.release.version`。DSH 若不发布版本号，不会复用或写入缓存，每次点击都会重新检查。
 
-## Development
+## 开发与测试
 
-Tested with Node.js 24.22.3 and npm 11.19.1. The product requires Node.js 22+ and has no third-party install dependencies.
+开发环境：Node.js 24.22.3、npm 11.19.1；产品运行要求 Node.js 22+。仓库不需要安装任何第三方包。
 
 ```powershell
 npm run check
@@ -142,25 +148,25 @@ npm test
 npm pack --dry-run
 ```
 
-- `lib/index.js`: Cordis host plugin registering the loopback release-notes and dependency-check routes.
-- `lib/release-notes.js`: npm → GitHub Release lookup, graceful fallback, cache, timeouts and token handling.
-- `lib/preflight.js`: profile dependency scanner, host HTTP proxy detection (environment and Windows system proxy), credential-redacting connectivity probes and the dependency connectivity check service.
-- `lib/client.js`: browser module with toolbar injection, dialog, state machine, native remote calls, the native-refresh bridge and shared cache.
-- `lib/refresh-optimization.js`: entry point for the independent Refresh Optimization Cordis host component.
-- `test/client.test.mjs`, `test/host.test.mjs`, `test/preflight.test.mjs`, `test/packaging.test.mjs`: 106 offline logic and route tests (42 client, 36 host, 24 dependency-check, 4 packaging contracts).
-- `locale/zh.json`, `locale/en.json`, `locale-refresh/zh.json`, `locale-refresh/en.json`, `icon.svg`: listing metadata for both components.
+- `lib/index.js`：Cordis 宿主插件，注册本机更新说明与更新前依赖连通性检查路由。
+- `lib/release-notes.js`：npm → GitHub Release 解析、降级、缓存、超时与令牌处理。
+- `lib/preflight.js`：profile 远程依赖扫描、宿主 HTTP 代理检测（环境变量与 Windows 系统代理）、凭据脱敏的连通性探测与更新前依赖连通性检查服务。
+- `lib/client.js`：浏览器端模块，注入按钮、弹窗、状态机、原生远程调用、原生刷新桥接与共享缓存。
+- `lib/refresh-optimization.js`：独立的「刷新优化」Cordis 宿主组件入口。
+- `test/client.test.mjs`、`test/host.test.mjs`、`test/preflight.test.mjs`、`test/packaging.test.mjs`：无网络依赖的逻辑与路由测试，共 107 项（43 项客户端、36 项宿主、24 项依赖连通性检查、4 项打包契约）。
+- `locale/zh.json`、`locale/en.json`、`locale-refresh/zh.json`、`locale-refresh/en.json` 与 `icon.svg`：两个组件的列表展示元数据。
 
-Local package smoke test:
+把插件安装到某台 DSH 做本地验证：
 
 ```powershell
 npm pack
-# DSH → Plugins → + Add plugin → install from local file → select the generated .tgz
+# 然后在 DSH：插件 → + 添加插件 → 从本地文件安装 → 选择生成的 .tgz
 ```
 
-## Publishing
+## 发布
 
-See [docs/PUBLISHING.md](docs/PUBLISHING.md). The repository includes GitHub Actions CI and a tag-triggered npm Trusted Publishing (OIDC) workflow. The maintainer must create the GitHub repository, perform the first npm publication and configure the Trusted Publisher; later `v*` tags publish automatically.
+详见 [docs/PUBLISHING.md](docs/PUBLISHING.md)。仓库已包含 GitHub Actions CI 以及基于 npm Trusted Publishing（OIDC）的标签发布工作流；维护者完成 GitHub 仓库创建、首次 npm 发布和 Trusted Publisher 设置后，推送 `v*` 标签即可自动发布新版本。
 
-## License
+## 许可证
 
 [MIT](LICENSE) © 2026 sleeepingbeee

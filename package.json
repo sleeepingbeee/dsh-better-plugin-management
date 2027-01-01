@@ -1,6 +1,6 @@
 {
   "name": "dsh-better-plugin-management",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Batch-update third-party npm and official DeepSeek Harness plugins from the Plugins page with pre-update connectivity checks, per-plugin timeouts, stop/skip controls and DSH-version-bound check cache sharing with the native scan, and extend native refresh to detect official updates.",
   "author": "sleeepingbeee",
   "license": "MIT",
@@ -33,7 +33,7 @@
     "cordis.patch.yml",
     "docs",
     "README.md",
-    "README.zh.md",
+    "README.en.md",
     "CHANGELOG.md",
     "LICENSE",
     "screenshots.json"

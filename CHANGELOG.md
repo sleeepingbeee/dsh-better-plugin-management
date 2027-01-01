@@ -2,6 +2,16 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## 0.4.2
+
+### 修复
+
+- **兼容 DSH `0.4.1-alpha.2` 的 Cordis 插件生命周期**：新版 Cordis 只接受空值或有效 effect 作为函数插件 `apply()` 的返回值，此前客户端入口返回普通对象 `{ cleanup }`，导致 DSH 页面插件同步时报 `TypeError: Invalid effect`，整包未能加载，工具栏按钮与批量更新弹窗无法挂载。现在清理函数通过 `ctx.effect()` 注册，注册成功时 `apply()` 不再返回值；没有 `ctx.effect` 或注册失败时回退为直接返回清理函数（函数本身是有效 effect），仍然能正常清理桥接、本地化订阅与工具栏。
+
+### 测试
+
+- `test/client.test.mjs` 新增 1 项回归测试：验证 `ctx.effect` 可用时 `apply()` 返回 `undefined`、通过 `ctx.effect` 注册的清理回调可执行；没有 `ctx.effect` 或 `ctx.effect` 抛错时回退返回有效的清理函数。合计 107 项：43 项客户端测试、36 项宿主测试、24 项依赖连通性检查测试、4 项打包契约测试。
+
 ## 0.4.1
 
 ### 新增

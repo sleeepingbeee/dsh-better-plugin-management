@@ -257,6 +257,34 @@ test('client exports a browser module with the native injection contract', () =>
   assert.equal(typeof exported.apply, 'function')
 })
 
+test('client apply returns only a valid Cordis effect and registers cleanup through ctx.effect', () => {
+  const { exported } = loadClient()
+  const effects = []
+  const ctx = {
+    effect(callback, label) {
+      effects.push({ callback, label })
+    },
+  }
+  // Cordis 0.4.1-alpha.2 起普通函数插件的返回值只能是空值或有效 effect，普通对象会报 Invalid effect。
+  const returned = exported.apply(ctx)
+  assert.equal(returned, undefined)
+  assert.equal(effects.length, 1)
+  assert.equal(effects[0].label, 'dsh-better-plugin-management UI')
+  const cleanup = effects[0].callback()
+  assert.equal(typeof cleanup, 'function')
+  assert.doesNotThrow(() => cleanup())
+
+  // 旧加载器没有 ctx.effect 时直接返回清理函数（函数本身是有效 effect）。
+  const fallback = exported.apply({})
+  assert.equal(typeof fallback, 'function')
+  assert.doesNotThrow(() => fallback())
+
+  // ctx.effect 调用失败时同样回退到返回清理函数，仍满足 Cordis 的返回值约束。
+  const failing = exported.apply({ effect() { throw new Error('effect unavailable') } })
+  assert.equal(typeof failing, 'function')
+  assert.doesNotThrow(() => failing())
+})
+
 test('inventory keeps installed third-party npm plugins and independently updatable official plugins, sorted and deduplicated', () => {
   const { internals: c } = loadClient()
   const bundles = [
