@@ -1,7 +1,7 @@
 {
   "name": "dsh-better-plugin-management",
-  "version": "0.4.2",
-  "description": "Batch-update third-party npm and official DeepSeek Harness plugins from the Plugins page with pre-update connectivity checks, per-plugin timeouts, stop/skip controls and DSH-version-bound check cache sharing with the native scan, and extend native refresh to detect official updates.",
+  "version": "0.5.0",
+  "description": "Batch-update third-party npm and official DeepSeek Harness plugins from the Plugins page with a running-agent warning and wait-for-idle scheduling, pre-update connectivity checks, per-plugin timeouts and stop/skip controls, plus independently toggleable Refresh Optimization and Sidebar Plugin Switches components backed by DSH-version-bound check cache sharing.",
   "author": "sleeepingbeee",
   "license": "MIT",
   "repository": {
@@ -20,6 +20,9 @@
     "./refresh-optimization": "./lib/refresh-optimization.js",
     "./refresh-optimization/locale/*.json": "./locale-refresh/*.json",
     "./refresh-optimization/icon": "./icon.svg",
+    "./sidebar-switch": "./lib/sidebar-switch.js",
+    "./sidebar-switch/locale/*.json": "./locale-switch/*.json",
+    "./sidebar-switch/icon": "./icon.svg",
     "./package.json": "./package.json",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./locale/*.json": "./locale/*.json",
@@ -29,6 +32,7 @@
     "lib",
     "locale",
     "locale-refresh",
+    "locale-switch",
     "icon.svg",
     "cordis.patch.yml",
     "docs",
@@ -55,7 +59,7 @@
     "access": "public"
   },
   "scripts": {
-    "check": "node --check lib/index.js && node --check lib/refresh-optimization.js && node --check lib/release-notes.js && node --check lib/preflight.js && node --check lib/client.js",
+    "check": "node --check lib/index.js && node --check lib/refresh-optimization.js && node --check lib/sidebar-switch.js && node --check lib/release-notes.js && node --check lib/preflight.js && node --check lib/client.js",
     "test": "node --test",
     "prepack": "npm run check && npm test"
   },

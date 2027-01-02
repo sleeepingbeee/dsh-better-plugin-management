@@ -1,5 +1,6 @@
 [
+  "docs/screenshots/sidebar-plugin-switches.png",
+  "docs/screenshots/three-components-and-switches.png",
   "docs/screenshots/batch-update-dialog.png",
-  "docs/screenshots/update-result.png",
-  "docs/screenshots/native-cache-reuse.png"
+  "docs/screenshots/batch-confirm-preflight.png"
 ]

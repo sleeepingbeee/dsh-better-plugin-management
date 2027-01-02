@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Better Plugin Management",
-    "description": "Adds a Batch Update Plugins button to the native Plugins page and a Refresh Optimization component that lets the native refresh detect independently updatable official plugins. Version checks from this plugin or the DSH native scan can be reused for 10 minutes, covering third-party npm and official plugins with version selection, risk hints, release notes and sequential batch updates."
+    "description": "Adds a Batch Update Plugins button to the native Plugins page, plus independent Refresh Optimization and Sidebar Plugin Switches components. Sidebar switches directly enable or disable downloaded third-party plugins, official extension bundles and the built-in Computer Use plugin; incompatible or failing plugins are shown in red. Version checks from this plugin or the DSH native scan can be reused for 10 minutes, covering third-party npm and official plugins with version selection, risk hints, release notes and sequential batch updates."
   }
 }

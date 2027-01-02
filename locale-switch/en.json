@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Sidebar Plugin Switches",
+    "description": "Adds compact switches to downloaded third-party plugins, official extension bundles that ship with DSH and the built-in Computer Use plugin in the native Plugins sidebar, so they can be enabled or disabled without opening details. Experimental plugins can be toggled too; plugins in an error state are shown in red (lighter while off) and cannot be enabled, but can still be disabled when on; official plugins that have not been downloaded get no switch."
+  }
+}

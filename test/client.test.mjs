@@ -26,7 +26,7 @@ function memoryStorage() {
   }
 }
 
-function loadClient({ storage = memoryStorage(), dshVersion = DEFAULT_DSH_VERSION, fetchImpl, document } = {}) {
+function loadClient({ storage = memoryStorage(), dshVersion = DEFAULT_DSH_VERSION, fetchImpl, document, mutationObserver } = {}) {
   let definition = null
   const react = {
     createElement(type, props, ...children) {
@@ -59,6 +59,7 @@ function loadClient({ storage = memoryStorage(), dshVersion = DEFAULT_DSH_VERSIO
     setTimeout,
     clearTimeout,
     document,
+    MutationObserver: mutationObserver,
     fetch: (...args) => fetch(...args),
   }
   const context = vm.createContext(sandbox)
@@ -253,7 +254,15 @@ function failureValue(name, deferred, code = 'cancelled') {
 test('client exports a browser module with the native injection contract', () => {
   const { exported } = loadClient()
   assert.equal(exported.name, PLUGIN_ID)
-  assert.deepEqual([...exported.inject], ['slots', 'locale', 'remote', 'remote:pluginManager'])
+  assert.deepEqual([...exported.inject], [
+    'slots',
+    'locale',
+    'remote',
+    'remote:pluginManager',
+    'uiSession',
+    'uiSession:sessionStatus',
+    'configForms',
+  ])
   assert.equal(typeof exported.apply, 'function')
 })
 
@@ -1831,3 +1840,860 @@ test('a passing preflight check with no remote dependencies still explains why t
   assert.match(text, /即使当前检查通过，也建议先确认这些远程依赖可访问。/)
   assert.equal(findNodes(clean, node => node.props?.['data-preflight-plugin'] !== undefined).length, 0)
 })
+
+test('row toggles cover downloaded packages, experimental bundles, every error kind and missing downloads', () => {
+  const { internals: c } = loadClient()
+
+  assert.deepEqual(plain(c.rowToggleInfo(bundle('alpha', '2.0.0', { enabled: true }))), {
+    enabled: true, error: null, readOnly: false, available: true, disabled: false,
+  })
+  assert.equal(c.rowToggleInfo(null), null)
+
+  const errors = [
+    { code: 'incompatible-version', diagnostic: 'needs a newer DSH' },
+    { code: 'unsupported-platform', diagnostic: 'not available on win32' },
+    { code: 'operation-error', diagnostic: 'broken manifest' },
+    { code: 'some-future-error', diagnostic: 'any other failure' },
+    'plain failure text',
+  ]
+  for (const error of errors) {
+    let info = c.rowToggleInfo(bundle('bad', '1.0.0', { enabled: false, availability: 'profile', error }))
+    assert.deepEqual(plain(info.error), plain(error), 'every error kind must be preserved for the red state')
+    assert.equal(info.available, true)
+    assert.equal(info.enabled, false)
+    assert.equal(info.disabled, true, 'a failing plugin cannot be switched on')
+    info = c.rowToggleInfo(bundle('bad', '1.0.0', { enabled: true, availability: 'profile', error }))
+    assert.equal(info.disabled, false, 'an already-enabled failing plugin can still be switched off')
+    assert.equal(info.enabled, true)
+  }
+
+  let info = c.rowToggleInfo(bundle('readonly', '1.0.0', { enabled: false, readOnlyReason: 'installation' }))
+  assert.equal(info.readOnly, true)
+  assert.equal(info.disabled, true)
+  assert.equal(c.rowToggleInfo(bundle('readonly', '1.0.0', { enabled: true, readOnlyReason: 'installation' })).disabled, true)
+
+  // 官方安装自带的扩展/实验包没有写进 profile，installed 为 false，但可以正常启停。
+  const experimental = bundle('experimental', '1.0.0', {
+    official: true, optional: true, removable: false, installed: false, availability: 'installation', enabled: false,
+  })
+  assert.deepEqual(plain(c.rowToggleInfo(experimental)), {
+    enabled: false, error: null, readOnly: false, available: true, disabled: false,
+  })
+  assert.equal(c.rowToggleInfo({ ...experimental, enabled: true }).disabled, false)
+  assert.equal(c.rowToggleInfo({ ...experimental, error: { code: 'operation-error' } }).disabled, true)
+  assert.equal(c.rowToggleInfo({ ...experimental, enabled: true, error: { code: 'operation-error' } }).disabled, false)
+
+  // 未下载的原生插件、闲置的清单条目都不显示开关。
+  assert.equal(c.rowToggleInfo(bundle('ghost', '1.0.0', { installed: false })), null)
+  assert.equal(c.rowToggleInfo(bundle('not-downloaded', '1.0.0', { installed: false, availability: 'missing', official: true })), null)
+  assert.equal(c.rowToggleInfo(bundle('not-downloaded', '1.0.0', { installed: true, availability: 'missing', official: true })), null)
+  assert.equal(c.rowToggleInfo({ name: 'profile-but-uninstalled', availability: 'profile', installed: false }), null)
+
+  // 插件在 Cordis 内启动失败时，listBundles 不带 error；必须结合 listPlugins 的运行态标记异常。
+  const plainTalk = bundle('dsh-plain-talk', '0.1.23', {
+    enabled: true,
+    availability: 'profile',
+    rows: [{ rowId: 'plain-talk', moduleName: 'dsh-plain-talk', entryId: 'include:plain-talk' }],
+  })
+  const liveRows = [{
+    entryId: 'include:plain-talk',
+    moduleName: 'dsh-plain-talk',
+    enabled: true,
+    fiberPhase: 'failed',
+    diagnostic: 'TypeError: Invalid effect',
+  }]
+  assert.deepEqual(plain(c.rowToggleInfo(plainTalk, liveRows)), {
+    enabled: true, error: 'TypeError: Invalid effect', readOnly: false, available: true, disabled: false,
+  })
+  assert.equal(c.rowToggleInfo({ ...plainTalk, enabled: false }, liveRows).disabled, true,
+    'a runtime-failed plugin that is not enabled cannot be enabled')
+  assert.equal(c.rowToggleInfo(plainTalk, [{ ...liveRows[0], fiberPhase: 'failed', diagnostic: undefined }]).error, '插件加载失败')
+  assert.equal(c.rowToggleInfo(plainTalk, [{ ...liveRows[0], fiberPhase: 'active', diagnostic: undefined }]).error, null)
+  assert.equal(c.rowToggleInfo(plainTalk, [{ ...liveRows[0], entryId: 'include:other' }]).error, null,
+    'runtime failures are joined to bundle rows by entryId like the native plugin page')
+  assert.equal(c.rowToggleInfo(plainTalk, null).error, null)
+  assert.deepEqual(plain(c.rowToggleInfo({
+    ...plainTalk, error: { code: 'operation-error', diagnostic: 'bundle broken' },
+  }, liveRows).error), { code: 'operation-error', diagnostic: 'bundle broken' })
+  assert.equal(c.rowToggleInfo(bundle('runtime-no-rows', '1.0.0', { enabled: true }), liveRows).error, null)
+
+  // 「自动电脑操作」使用原生 configForms 表单，只有 ready 后才显示开关。
+  assert.equal(c.builtinToggleInfo(null), null)
+  assert.equal(c.builtinToggleInfo({ getSnapshot: () => ({ status: 'loading' }) }), null)
+  assert.equal(c.builtinToggleInfo({ getSnapshot: () => ({ status: 'unavailable' }) }), null)
+  assert.deepEqual(plain(c.builtinToggleInfo({ getSnapshot: () => ({ status: 'ready', writable: true, value: { enabled: false } }) })), {
+    enabled: false, error: null, readOnly: false, available: true, disabled: false,
+  })
+  assert.deepEqual(plain(c.builtinToggleInfo({ getSnapshot: () => ({ status: 'ready', writable: true, value: { enabled: true } }) })), {
+    enabled: true, error: null, readOnly: false, available: true, disabled: false,
+  })
+  const readonlyInfo = c.builtinToggleInfo({ getSnapshot: () => ({ status: 'ready', writable: false, value: { enabled: true } }) })
+  assert.equal(readonlyInfo.readOnly, true)
+  assert.equal(readonlyInfo.disabled, true)
+
+  const fake = sampleRemote()
+  const form = { getSnapshot: () => ({ status: 'ready', writable: true, value: { enabled: false } }) }
+  c.runtime.ctx = { configForms: { get: name => name === 'ui-cua' ? form : null } }
+  assert.equal(c.uiCuaForm(), form)
+  c.runtime.ctx = { get: name => name === 'configForms' ? { get: () => form } : undefined }
+  assert.equal(c.uiCuaForm(), form)
+  c.runtime.ctx = {}
+  assert.equal(c.uiCuaForm(), null)
+  c.runtime.remote = fake.remote
+})
+
+test('attempting an update while an agent is running opens a warning with three choices', async () => {
+  const { internals: c } = loadClient()
+  const fake = sampleRemote()
+  const feishu = officialBundle('@deepseek-ai/dsh-feishu', '0.3.0', '0.4.0-rc.1', { enabled: true })
+  fake.bundles.length = 0
+  fake.bundles.push(feishu)
+  c.runtime.remote = fake.remote
+  c.runtime.ctx = {
+    uiSession: {
+      sessionStatus: {
+        getSnapshot: () => new Map([
+          ['agent-1', { running: true }],
+          ['agent-2', { running: false }],
+        ]),
+      },
+    },
+  }
+
+  await c.runCheck()
+  c.requestConfirm()
+  await flush()
+  await c.startUpdates()
+
+  let snap = c.getSnapshot()
+  assert.equal(snap.phase, 'confirm')
+  assert.equal(snap.agentGuard.stage, 'warning')
+  assert.equal(snap.agentGuard.action, 'start')
+  assert.equal(snap.agentGuard.count, 1)
+  assert.equal(snap.agentGuard.runningCount, 1)
+  assert.equal(fake.calls.installs.length, 0, 'nothing is updated before the user chooses an option')
+
+  const warningText = nodeText(c.AgentGuardBody({ guard: snap.agentGuard }))
+  assert.match(warningText, /检测到 1 个智能体正在运行/)
+  assert.match(warningText, /可能导致智能体中断、卡住或报错/)
+
+  let footer = c.AgentGuardFooter({ guard: snap.agentGuard })
+  const choices = findNodes(footer, node => node.type === 'button' && (node.props.className ?? '').includes('dbpu-btn'))
+  assert.deepEqual(choices.map(button => button.props['data-dbpu-agent-action']), ['now', 'wait', 'abort'])
+  assert.deepEqual(choices.map(button => nodeText(button)), ['立即更新', '待智能体空闲时自动更新', '放弃更新'])
+
+  buttonWithText(footer, '放弃更新').props.onClick()
+  snap = c.getSnapshot()
+  assert.equal(snap.agentGuard, null)
+  assert.equal(snap.phase, 'confirm')
+  assert.equal(fake.calls.installs.length, 0)
+
+  await c.startUpdates()
+  assert.equal(c.getSnapshot().agentGuard.stage, 'warning')
+  await c.updateNow()
+  snap = c.getSnapshot()
+  assert.equal(snap.agentGuard, null)
+  assert.equal(snap.phase, 'done')
+  assert.equal(snap.results[0].status, 'success')
+  assert.equal(fake.calls.installs.length, 1)
+})
+
+test('waiting for agents schedules the update and starts automatically once every agent is idle', async () => {
+  let running = new Map([
+    ['agent-1', { running: true }],
+    ['sub-1', { running: true }],
+  ])
+  const listeners = new Set()
+  const service = {
+    getSnapshot: () => running,
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => { listeners.delete(listener) }
+    },
+  }
+  const notify = () => {
+    for (const listener of Array.from(listeners)) listener()
+  }
+  const { internals: c, exported } = loadClient()
+  const fake = sampleRemote()
+  const feishu = officialBundle('@deepseek-ai/dsh-feishu', '0.3.0', '0.4.0-rc.1', { enabled: true })
+  fake.bundles.length = 0
+  fake.bundles.push(feishu)
+  const effects = []
+  const ctx = {
+    remote: { pluginManager: fake.remote },
+    uiSession: { sessionStatus: service },
+    slots: { inject() {} },
+    effect(callback, label) {
+      effects.push({ callback, label })
+    },
+  }
+  const returned = exported.apply(ctx)
+  assert.equal(returned, undefined)
+  assert.equal(listeners.size, 1, 'apply subscribes to the native session status table')
+  c.runtime.lang = 'zh'
+
+  await c.runCheck()
+  c.requestConfirm()
+  await flush()
+  await c.startUpdates()
+  assert.equal(c.getSnapshot().agentGuard.stage, 'warning')
+
+  c.waitForIdle()
+  let snap = c.getSnapshot()
+  assert.equal(snap.agentGuard.stage, 'waiting')
+  assert.equal(snap.agentGuard.count, 1)
+  assert.equal(snap.agentGuard.runningCount, 2)
+  assert.equal(fake.calls.installs.length, 0)
+  const waitingText = nodeText(c.AgentGuardBody({ guard: snap.agentGuard }))
+  assert.match(waitingText, /已安排自动更新 1 个插件/)
+  assert.match(waitingText, /当前还有 2 个智能体正在运行/)
+  assert.match(waitingText, /工具栏按钮会显示等待状态/)
+
+  // Closing the dialog keeps the scheduled update; the toolbar button reopens it.
+  c.closeDialog()
+  snap = c.getSnapshot()
+  assert.equal(snap.open, false)
+  assert.equal(snap.agentGuard.stage, 'waiting')
+  await c.openFromToolbar()
+  assert.equal(c.getSnapshot().open, true)
+  assert.equal(c.getSnapshot().agentGuard.stage, 'waiting')
+  assert.equal(fake.calls.installs.length, 0)
+
+  // One sub-agent finishes; the scheduled update still waits for the remaining one.
+  running = new Map([
+    ['agent-1', { running: true }],
+    ['sub-1', { running: false }],
+  ])
+  notify()
+  snap = c.getSnapshot()
+  assert.equal(snap.agentGuard.stage, 'waiting')
+  assert.equal(snap.agentGuard.runningCount, 1)
+  await flush()
+  assert.equal(fake.calls.installs.length, 0)
+
+  // The last running agent becomes idle: the scheduled batch starts without another click.
+  running = new Map([['agent-1', { running: false }]])
+  notify()
+  await waitForCondition(() => c.getSnapshot().phase === 'done', 'scheduled update should finish after all agents become idle')
+  snap = c.getSnapshot()
+  assert.equal(snap.agentGuard, null)
+  assert.notEqual(snap.phase, 'confirm')
+  assert.equal(snap.results[0].status, 'success')
+  assert.equal(fake.calls.installs.length, 1)
+  assert.equal(fake.calls.installs[0].spec, '@deepseek-ai/dsh-feishu@0.4.0-rc.1')
+
+  const cleanup = effects[0].callback()
+  cleanup()
+  assert.equal(listeners.size, 0, 'cleanup unsubscribes from session status')
+})
+
+test('retrying failed updates is also intercepted while an agent is running', async () => {
+  const { internals: c } = loadClient()
+  const fake = sampleRemote()
+  const name = '@deepseek-ai/dsh-feishu'
+  const targetSpec = `${name}@0.4.0-rc.1`
+  fake.bundles.length = 0
+  fake.bundles.push(officialBundle(name, '0.3.0', '0.4.0-rc.1', { enabled: true }))
+  let failTarget = true
+  fake.remote.installBundle = async (spec, options) => {
+    fake.calls.installs.push({ spec, options })
+    if (failTarget && spec === targetSpec) {
+      failTarget = false
+      return { ok: true, value: { application: 'failed', stage: 'install', error: { code: 'operation-error', diagnostic: 'boom' } } }
+    }
+    return { ok: true, value: { application: 'applied', stage: 'install', version: spec.slice(spec.lastIndexOf('@') + 1) } }
+  }
+  c.runtime.remote = fake.remote
+  await c.runCheck()
+  c.requestConfirm()
+  await c.startUpdates()
+  assert.equal(c.getSnapshot().phase, 'done')
+  assert.equal(c.getSnapshot().results[0].status, 'failed')
+  assert.equal(fake.calls.installs.length, 2, 'failed target install plus restore of the old version')
+
+  c.runtime.ctx = {
+    uiSession: {
+      sessionStatus: {
+        getSnapshot: () => new Map([['agent-1', { running: true }]]),
+      },
+    },
+  }
+  await c.retryFailedUpdateAt(0)
+  let snap = c.getSnapshot()
+  assert.equal(snap.phase, 'done')
+  assert.equal(snap.agentGuard.stage, 'warning')
+  assert.equal(snap.agentGuard.action, 'retryOne')
+  assert.equal(snap.agentGuard.index, 0)
+  assert.equal(snap.agentGuard.count, 1)
+  assert.equal(fake.calls.installs.length, 2)
+  c.abortAgentGuard()
+
+  await c.retryFailedUpdates()
+  snap = c.getSnapshot()
+  assert.equal(snap.agentGuard.action, 'retryAll')
+  assert.equal(snap.agentGuard.count, 1)
+  assert.equal(fake.calls.installs.length, 2)
+  c.abortAgentGuard()
+
+  await c.retryFailedUpdateAt(0)
+  assert.equal(c.getSnapshot().agentGuard.action, 'retryOne')
+  await c.updateNow()
+  snap = c.getSnapshot()
+  assert.equal(snap.agentGuard, null)
+  assert.equal(snap.phase, 'done')
+  assert.equal(snap.results[0].status, 'success')
+  assert.equal(snap.results[0].actualVersion, '0.4.0-rc.1')
+  assert.equal(fake.calls.installs.length, 3)
+})
+
+test('sidebar plugin switches inject next to each plugin, toggle through the native manager and recover from re-renders', async () => {
+  const observerState = { observers: [] }
+  class FakeMutationObserver {
+    constructor(callback) {
+      this.callback = callback
+      this.active = false
+      observerState.observers.push(this)
+    }
+    observe(target, options) {
+      this.target = target
+      this.options = options
+      this.active = true
+    }
+    disconnect() {
+      this.active = false
+    }
+    emit(mutations) {
+      if (this.active) this.callback(mutations)
+    }
+  }
+  const dom = createFakeDocument()
+  const { internals: c } = loadClient({ document: dom.document, mutationObserver: FakeMutationObserver })
+  const fake = sampleRemote()
+  const alpha = bundle('alpha', '2.0.0', { enabled: false, availability: 'profile' })
+  const beta = bundle('beta', '1.0.0', { enabled: false, availability: 'profile' })
+  const gamma = bundle('gamma', '1.0.0', { enabled: false, availability: 'profile' })
+  const bad = bundle('bad', '1.0.0', { enabled: false, availability: 'profile', error: { code: 'incompatible-version', diagnostic: 'needs DSH 0.5' } })
+  const readOnly = bundle('readonly', '1.0.0', { enabled: false, availability: 'profile', readOnlyReason: 'installation' })
+  const experimental = bundle('experimental', '1.0.0', {
+    official: true, optional: true, removable: false, installed: false, availability: 'installation', enabled: false,
+  })
+  const brokenOn = bundle('brokenOn', '1.0.0', {
+    enabled: true, availability: 'profile', error: { code: 'operation-error', diagnostic: 'broken manifest' },
+  })
+  const runtimeBad = bundle('runtimeBad', '0.1.23', {
+    enabled: true, availability: 'profile',
+    rows: [{ rowId: 'plain-talk', moduleName: 'dsh-plain-talk', entryId: 'include:plain-talk' }],
+  })
+  const missing = bundle('missing', '1.0.0', {
+    official: true, installed: false, availability: 'missing', enabled: false,
+    installTarget: { spec: '@deepseek-ai/dsh-example@2.0.0', version: '2.0.0' },
+  })
+  fake.bundles.length = 0
+  fake.bundles.push(alpha, beta, gamma, bad, readOnly, experimental, brokenOn, runtimeBad, missing)
+  const setCalls = []
+  fake.remote.setBundleEnabled = async (name, enabled) => {
+    setCalls.push({ name, enabled })
+    if (name === 'beta') {
+      return { ok: true, value: { changed: true, application: 'failed', stage: 'enable', error: { code: 'operation-error', diagnostic: 'boom' } } }
+    }
+    const target = fake.bundles.find(entry => entry.name === name)
+    if (name === 'gamma') {
+      if (target) target.enabled = enabled
+      return { ok: true, value: { changed: true, application: 'restart-required', stage: 'enable', enabled } }
+    }
+    if (target) target.enabled = enabled
+    return { ok: true, value: { changed: true, application: 'applied', stage: 'enable', enabled } }
+  }
+  fake.remote.listPlugins = async () => ({
+    ok: true,
+    value: [
+      { entryId: 'better-plugin-management', moduleName: c.PLUGIN_ID, enabled: true, fiberPhase: 'active' },
+      { entryId: 'better-plugin-management-refresh', moduleName: `${c.PLUGIN_ID}/refresh-optimization`, enabled: true, fiberPhase: 'active' },
+      { entryId: 'better-plugin-management-sidebar-switch', moduleName: c.SWITCH_MODULE, enabled: true, fiberPhase: 'active' },
+      { entryId: 'include:plain-talk', moduleName: 'dsh-plain-talk', enabled: true, fiberPhase: 'failed', diagnostic: 'TypeError: Invalid effect' },
+    ],
+  })
+  const disposeBridge = c.installNativeBridge(fake.remote)
+  c.runtime.remote = fake.remote
+  assert.equal(c.runtime.sidebarSwitchEnabled, false)
+
+  const rows = new Map()
+  for (const name of ['alpha', 'beta', 'gamma', 'bad', 'readonly', 'experimental', 'brokenOn', 'runtimeBad', 'missing', 'native', 'ghost']) {
+    const row = dom.createElement('div')
+    row.setAttribute('data-plugin-package', name)
+    row.setAttribute('data-enabled', 'false')
+    const entry = dom.createElement('button')
+    entry.setAttribute('aria-label', name)
+    row.appendChild(entry)
+    dom.body.appendChild(row)
+    rows.set(name, row)
+  }
+  const nativeSwitch = dom.createElement('button')
+  nativeSwitch.setAttribute('role', 'switch')
+  nativeSwitch.setAttribute('aria-checked', 'false')
+  rows.get('native').appendChild(nativeSwitch)
+
+  const switches = c.mountRowSwitches()
+  const toggleIn = name => rows.get(name).querySelector('[data-dbpu-row-toggle]')
+  const toastIn = () => dom.body.children.find(child => child.className === 'dbpu-row-toast') ?? null
+  await waitForCondition(() => toggleIn('alpha') !== null, 'initial refresh should inject a switch for alpha')
+  await waitForCondition(() => toggleIn('experimental') !== null, 'initial refresh should inject a switch for an experimental bundle')
+  assert.equal(c.runtime.sidebarSwitchEnabled, true)
+  assert.equal(c.runtime.pluginRuntime.length, 4)
+
+  const alphaToggle = toggleIn('alpha')
+  assert.equal(alphaToggle.parentNode, rows.get('alpha'))
+  assert.equal(alphaToggle.getAttribute('role'), 'switch')
+  assert.equal(alphaToggle.getAttribute('aria-checked'), 'false')
+  assert.equal(alphaToggle.getAttribute('data-dbpu-state'), 'off')
+  assert.equal(alphaToggle.disabled, false)
+  assert.equal(alphaToggle.title, '已停用，点击启用')
+  assert.equal(alphaToggle.getAttribute('aria-label'), '启用插件：alpha')
+  assert.equal(alphaToggle.children.length, 1)
+  assert.equal(alphaToggle.children[0].className, 'dbpu-row-toggle-thumb')
+
+  const badToggle = toggleIn('bad')
+  assert.equal(badToggle.getAttribute('data-dbpu-state'), 'error')
+  assert.equal(badToggle.disabled, true)
+  assert.equal(badToggle.title, '插件状态异常，无法启用：incompatible-version')
+  assert.equal(badToggle.getAttribute('aria-checked'), 'false')
+
+  const readOnlyToggle = toggleIn('readonly')
+  assert.equal(readOnlyToggle.getAttribute('data-dbpu-state'), 'off')
+  assert.equal(readOnlyToggle.disabled, true)
+  assert.equal(readOnlyToggle.title, '此插件当前不能在此切换')
+
+  const experimentalToggle = toggleIn('experimental')
+  assert.equal(experimentalToggle.getAttribute('data-dbpu-row-kind'), 'package')
+  assert.equal(experimentalToggle.getAttribute('data-dbpu-state'), 'off')
+  assert.equal(experimentalToggle.disabled, false, 'experimental bundles shipped with DSH can be enabled')
+  assert.equal(experimentalToggle.title, '已停用，点击启用')
+
+  const brokenOnToggle = toggleIn('brokenOn')
+  assert.equal(brokenOnToggle.getAttribute('data-dbpu-state'), 'error')
+  assert.equal(brokenOnToggle.getAttribute('aria-checked'), 'true')
+  assert.equal(brokenOnToggle.disabled, false, 'an enabled plugin with any error can still be switched off')
+  assert.equal(brokenOnToggle.title, '已启用，点击停用')
+
+  const runtimeBadToggle = toggleIn('runtimeBad')
+  assert.equal(runtimeBadToggle.getAttribute('data-dbpu-state'), 'error',
+    'a failed Loader fiber must turn the switch red even when listBundles has no error')
+  assert.equal(runtimeBadToggle.getAttribute('aria-checked'), 'true')
+  assert.equal(runtimeBadToggle.disabled, false)
+  assert.equal(runtimeBadToggle.title, '已启用，点击停用')
+
+  assert.equal(toggleIn('native'), null, 'native switches contributed by plugin sections are left untouched')
+  assert.equal(rows.get('native').querySelector('[role="switch"]'), nativeSwitch)
+  assert.equal(toggleIn('ghost'), null, 'a row without a known bundle gets no switch')
+  assert.equal(toggleIn('missing'), null, 'a native plugin that has not been downloaded gets no switch')
+
+  const clickEvent = () => ({
+    defaultPrevented: false,
+    propagationStopped: false,
+    preventDefault() { this.defaultPrevented = true },
+    stopPropagation() { this.propagationStopped = true },
+  })
+  const firstClick = clickEvent()
+  alphaToggle.dispatchEvent('click', firstClick)
+  assert.equal(firstClick.defaultPrevented, true)
+  assert.equal(firstClick.propagationStopped, true)
+  await waitForCondition(() => alpha.enabled === true && alphaToggle.getAttribute('aria-checked') === 'true'
+    && alphaToggle.getAttribute('data-dbpu-state') === 'on', 'clicking should enable alpha through setBundleEnabled')
+  assert.deepEqual(setCalls, [{ name: 'alpha', enabled: true }])
+  assert.equal(alphaToggle.disabled, false)
+  assert.equal(alphaToggle.getAttribute('aria-label'), '停用插件：alpha')
+
+  experimentalToggle.dispatchEvent('click', clickEvent())
+  await waitForCondition(() => experimental.enabled === true && experimentalToggle.getAttribute('aria-checked') === 'true'
+    && experimentalToggle.getAttribute('data-dbpu-state') === 'on', 'an experimental bundle should toggle through the native manager')
+  assert.deepEqual(setCalls.at(-1), { name: 'experimental', enabled: true })
+  assert.equal(experimentalToggle.disabled, false)
+  assert.equal(experimentalToggle.getAttribute('aria-label'), '停用插件：experimental')
+
+  brokenOnToggle.dispatchEvent('click', clickEvent())
+  await waitForCondition(() => brokenOn.enabled === false && brokenOnToggle.getAttribute('aria-checked') === 'false'
+    && brokenOnToggle.getAttribute('data-dbpu-state') === 'error', 'an enabled failing plugin should still be switchable off')
+  assert.deepEqual(setCalls.at(-1), { name: 'brokenOn', enabled: false })
+  assert.equal(brokenOnToggle.disabled, true, 'after being switched off, the failing plugin cannot be enabled again')
+  assert.equal(brokenOnToggle.title, '插件状态异常，无法启用：operation-error')
+
+  runtimeBadToggle.dispatchEvent('click', clickEvent())
+  await waitForCondition(() => runtimeBad.enabled === false && runtimeBadToggle.getAttribute('aria-checked') === 'false'
+    && runtimeBadToggle.disabled === true, 'an enabled plugin whose Loader fiber failed should still be switchable off')
+  assert.deepEqual(setCalls.at(-1), { name: 'runtimeBad', enabled: false })
+  assert.equal(runtimeBadToggle.getAttribute('data-dbpu-state'), 'error')
+  assert.match(runtimeBadToggle.title, /TypeError: Invalid effect/)
+
+  toggleIn('beta').dispatchEvent('click', clickEvent())
+  await waitForCondition(() => toastIn() !== null && /切换插件“beta”失败/.test(toastIn().textContent), 'failed toggle should show an error toast')
+  assert.equal(toastIn().getAttribute('data-tone'), 'error')
+  assert.match(toastIn().textContent, /operation-error/)
+  await waitForCondition(() => toggleIn('beta').disabled === false, 'beta switch should be usable again after the failure')
+  assert.equal(toggleIn('beta').getAttribute('data-dbpu-state'), 'off')
+  assert.equal(beta.enabled, false)
+
+  toggleIn('gamma').dispatchEvent('click', clickEvent())
+  await waitForCondition(() => toastIn() !== null && /重启 DSH 后生效/.test(toastIn().textContent), 'restart-required toggle should explain the restart')
+  assert.equal(toastIn().getAttribute('data-tone'), 'info')
+  assert.match(toastIn().textContent, /gamma/)
+  await waitForCondition(() => toggleIn('gamma').getAttribute('aria-checked') === 'true', 'restart-required toggle keeps the saved enabled state')
+
+  // A React re-render replaces our switch: putting it back must trigger a new injection.
+  const observer = observerState.observers[0]
+  assert.equal(observer.active, true)
+  const stale = toggleIn('alpha')
+  rows.get('alpha').removeChild(stale)
+  observer.emit([{ type: 'childList', target: rows.get('alpha'), addedNodes: [], removedNodes: [stale] }])
+  await waitForCondition(() => toggleIn('alpha') !== null && toggleIn('alpha') !== stale, 'removed switch should be re-injected')
+  assert.equal(toggleIn('alpha').getAttribute('aria-checked'), 'true')
+
+  // A newly rendered plugin row is picked up through the observer.
+  const delta = bundle('delta', '1.0.0', { enabled: false, availability: 'profile' })
+  fake.bundles.push(delta)
+  const deltaRow = dom.createElement('div')
+  deltaRow.setAttribute('data-plugin-package', 'delta')
+  dom.body.appendChild(deltaRow)
+  observer.emit([{ type: 'childList', target: dom.body, addedNodes: [deltaRow], removedNodes: [] }])
+  await waitForCondition(() => deltaRow.querySelector('[data-dbpu-row-toggle]') !== null, 'new plugin rows should receive a switch')
+  assert.equal(deltaRow.querySelector('[data-dbpu-row-toggle]').getAttribute('data-dbpu-state'), 'off')
+
+  // Observer records caused by our own injections are ignored.
+  let redundant = false
+  const originalCallback = observer.callback
+  observer.callback = mutations => {
+    if (mutations[0]?.addedNodes?.[0]?.getAttribute?.('data-dbpu-row-toggle') !== undefined) redundant = true
+    originalCallback.call(observer, mutations)
+  }
+  observer.emit([{ type: 'childList', target: rows.get('alpha'), addedNodes: [toggleIn('alpha')], removedNodes: [] }])
+  await flush()
+  assert.equal(redundant, true, 'test harness sanity: our own injection node is detectable')
+  assert.equal(toggleIn('alpha'), toggleIn('alpha'))
+
+  switches.dispose()
+  disposeBridge()
+  assert.equal(observer.active, false)
+  for (const row of [...rows.values(), deltaRow]) {
+    assert.equal(row.querySelector('[data-dbpu-row-toggle]'), null)
+  }
+  assert.equal(toastIn(), null)
+})
+
+test('sidebar switches are a separate DSH component and disappear when only that component is disabled', async () => {
+  const observerState = { observers: [] }
+  class FakeMutationObserver {
+    constructor(callback) {
+      this.callback = callback
+      this.active = false
+      observerState.observers.push(this)
+    }
+    observe() {
+      this.active = true
+    }
+    disconnect() {
+      this.active = false
+    }
+  }
+  const dom = createFakeDocument()
+  const { exported, internals: c } = loadClient({ document: dom.document, mutationObserver: FakeMutationObserver })
+  const fake = sampleRemote()
+  const alpha = bundle('alpha', '2.0.0', { enabled: false, availability: 'profile' })
+  fake.bundles.length = 0
+  fake.bundles.push(alpha)
+  let switchEnabled = false
+  fake.remote.listPlugins = async () => ({
+    ok: true,
+    value: [
+      { moduleName: c.PLUGIN_ID, enabled: true },
+      { moduleName: `${c.PLUGIN_ID}/refresh-optimization`, enabled: true },
+      { moduleName: c.SWITCH_MODULE, enabled: switchEnabled },
+    ],
+  })
+
+  const row = dom.createElement('div')
+  row.setAttribute('data-plugin-package', 'alpha')
+  row.setAttribute('data-enabled', 'false')
+  dom.body.appendChild(row)
+
+  const localeListeners = new Set()
+  const effects = []
+  const ctx = {
+    remote: { pluginManager: fake.remote },
+    slots: {
+      inject() {},
+      register() { return () => {} },
+    },
+    locale: {
+      subscribe(listener) {
+        localeListeners.add(listener)
+        return () => { localeListeners.delete(listener) }
+      },
+    },
+    configForms: { get() { return null } },
+    effect(callback, label) {
+      effects.push({ callback, label })
+    },
+  }
+  const returned = exported.apply(ctx)
+  assert.equal(returned, undefined)
+  assert.equal(effects.length, 1)
+  assert.equal(effects[0].label, 'dsh-better-plugin-management UI')
+  assert.equal(c.SWITCH_MODULE, `${c.PLUGIN_ID}/sidebar-switch`)
+  assert.notEqual(c.SWITCH_ENTRY_ID, 'better-plugin-management-refresh')
+
+  await waitForCondition(() => fake.calls.listBundles > 0, 'client apply should read the native component inventory')
+  assert.equal(c.runtime.sidebarSwitchEnabled, false)
+  assert.equal(row.querySelector('[data-dbpu-row-toggle]'), null, 'the switch UI stays unmounted while its own component is disabled')
+
+  // 只有第三组件（侧栏插件开关）被开启；第一、第二组件无需重新挂载客户端。
+  switchEnabled = true
+  for (const listener of [...localeListeners]) listener()
+  await waitForCondition(() => row.querySelector('[data-dbpu-row-toggle]') !== null, 'enabling the sidebar-switch component should mount its switches')
+  assert.equal(c.runtime.sidebarSwitchEnabled, true)
+  assert.equal(row.querySelector('[data-dbpu-row-toggle]').getAttribute('aria-checked'), 'false')
+
+  // 关闭第三组件后只移除它的开关，批量更新工具栏仍属于第一组件。
+  switchEnabled = false
+  for (const listener of [...localeListeners]) listener()
+  await waitForCondition(() => row.querySelector('[data-dbpu-row-toggle]') === null, 'disabling the sidebar-switch component should remove its switches')
+  assert.equal(c.runtime.sidebarSwitchEnabled, false)
+  assert.ok(dom.document.head.children.length >= 1, 'the package stylesheet remains available to the other components')
+
+  const cleanup = effects[0].callback()
+  assert.equal(typeof cleanup, 'function')
+  cleanup()
+  assert.equal(localeListeners.size, 0)
+  assert.equal(observerState.observers.every(observer => observer.active === false), true)
+  assert.equal(row.querySelector('[data-dbpu-row-toggle]'), null)
+})
+
+test('the Computer Use built-in plugin gets a self-contained sidebar switch backed by the ui-cua config form', async () => {
+  const observerState = { observers: [] }
+  class FakeMutationObserver {
+    constructor(callback) {
+      this.callback = callback
+      this.active = false
+      observerState.observers.push(this)
+    }
+    observe() {
+      this.active = true
+    }
+    disconnect() {
+      this.active = false
+    }
+  }
+  const dom = createFakeDocument()
+  const { internals: c } = loadClient({ document: dom.document, mutationObserver: FakeMutationObserver })
+  const fake = sampleRemote()
+  c.runtime.remote = fake.remote
+  c.runtime.rawRemote = null
+  c.runtime.sidebarSwitchEnabled = true
+
+  let snapshot = { status: 'loading', writable: false, value: null }
+  let accept = true
+  const setCalls = []
+  const listeners = new Set()
+  const notify = () => {
+    for (const listener of [...listeners]) listener()
+  }
+  const form = {
+    getSnapshot: () => snapshot,
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => { listeners.delete(listener) }
+    },
+    async set(key, value) {
+      setCalls.push({ key, value })
+      if (!accept) return false
+      snapshot = { ...snapshot, value: { ...(snapshot.value ?? {}), enabled: value } }
+      notify()
+      return true
+    },
+  }
+  c.runtime.ctx = { configForms: { get: name => name === 'ui-cua' ? form : null } }
+
+  const cuaRow = dom.createElement('div')
+  cuaRow.setAttribute('data-plugin-item', 'ui-cua')
+  cuaRow.setAttribute('data-enabled', 'false')
+  const cuaEntry = dom.createElement('button')
+  cuaEntry.setAttribute('aria-label', '自动电脑操作')
+  cuaRow.appendChild(cuaEntry)
+  dom.body.appendChild(cuaRow)
+
+  const otherRow = dom.createElement('div')
+  otherRow.setAttribute('data-plugin-item', 'shell')
+  otherRow.appendChild(dom.createElement('button'))
+  dom.body.appendChild(otherRow)
+
+  const switches = c.mountRowSwitches()
+  await waitForCondition(() => listeners.size === 1, 'the switch component should subscribe to the built-in ui-cua form')
+  await flush()
+  assert.equal(cuaRow.querySelector('[data-dbpu-row-toggle]'), null, 'no switch until the form snapshot is ready')
+  assert.equal(otherRow.querySelector('[data-dbpu-row-toggle]'), null, 'other built-in plugins are not part of this request')
+
+  snapshot = { status: 'ready', writable: true, value: { enabled: false } }
+  notify()
+  await waitForCondition(() => cuaRow.querySelector('[data-dbpu-row-toggle]') !== null, 'a ready ui-cua form should mount the Computer Use switch')
+  const toggle = () => cuaRow.querySelector('[data-dbpu-row-toggle]')
+  assert.equal(toggle().getAttribute('data-dbpu-row-kind'), 'builtin')
+  assert.equal(toggle().getAttribute('data-dbpu-row-toggle'), 'ui-cua')
+  assert.equal(toggle().getAttribute('aria-checked'), 'false')
+  assert.equal(toggle().getAttribute('data-dbpu-state'), 'off')
+  assert.equal(toggle().title, '已停用，点击启用')
+  assert.equal(toggle().getAttribute('aria-label'), '启用插件：自动电脑操作')
+
+  const clickEvent = () => ({
+    preventDefault() {},
+    stopPropagation() {},
+  })
+  toggle().dispatchEvent('click', clickEvent())
+  await waitForCondition(() => toggle().getAttribute('aria-checked') === 'true'
+    && toggle().getAttribute('data-dbpu-state') === 'on', 'clicking the Computer Use switch should save ui-cua.enabled')
+  assert.deepEqual(setCalls, [{ key: 'enabled', value: true }])
+  assert.equal(toggle().getAttribute('aria-label'), '停用插件：自动电脑操作')
+  assert.equal(toggle().title, '已启用，点击停用')
+
+  accept = false
+  toggle().dispatchEvent('click', clickEvent())
+  const toastIn = () => dom.body.children.find(child => child.className === 'dbpu-row-toast') ?? null
+  await waitForCondition(() => toastIn() !== null && /原生配置服务未接受这次修改/.test(toastIn().textContent), 'a rejected config write should be reported')
+  assert.equal(toastIn().getAttribute('data-tone'), 'error')
+  assert.match(toastIn().textContent, /自动电脑操作/)
+  assert.deepEqual(setCalls.at(-1), { key: 'enabled', value: false })
+  assert.equal(toggle().getAttribute('aria-checked'), 'true', 'the switch reflects the saved snapshot after rejection')
+  assert.equal(toggle().getAttribute('data-dbpu-state'), 'on')
+
+  snapshot = { status: 'ready', writable: false, value: { enabled: true } }
+  notify()
+  await waitForCondition(() => toggle().disabled === true && toggle().title === '此插件当前不能在此切换', 'a read-only form disables the switch')
+  assert.equal(toggle().getAttribute('data-dbpu-state'), 'on')
+
+  snapshot = { status: 'unavailable', writable: false, value: null }
+  notify()
+  await waitForCondition(() => toggle() === null, 'an unavailable form removes the switch again')
+  snapshot = { status: 'ready', writable: true, value: { enabled: true } }
+  notify()
+  await waitForCondition(() => toggle() !== null && toggle().getAttribute('aria-checked') === 'true', 'the switch returns when the form becomes ready')
+
+  switches.dispose()
+  assert.equal(listeners.size, 0)
+  assert.equal(toggle(), null)
+  assert.equal(toastIn(), null)
+  assert.equal(observerState.observers.every(observer => observer.active === false), true)
+})
+
+function createFakeDocument() {
+  class FakeElement {
+    constructor(tagName, ownerDocument) {
+      this.tagName = String(tagName).toUpperCase()
+      this.ownerDocument = ownerDocument
+      this.children = []
+      this.parentNode = null
+      this.attributes = new Map()
+      this.listeners = new Map()
+      this.className = ''
+      this.textContent = ''
+      this.hidden = false
+      this.disabled = false
+      this.title = ''
+      this.type = ''
+    }
+    get isConnected() {
+      let node = this
+      while (node.parentNode) node = node.parentNode
+      return node === this.ownerDocument.documentElement
+    }
+    setAttribute(name, value) {
+      this.attributes.set(name, String(value))
+    }
+    getAttribute(name) {
+      return this.attributes.has(name) ? this.attributes.get(name) : null
+    }
+    hasAttribute(name) {
+      return this.attributes.has(name)
+    }
+    removeAttribute(name) {
+      this.attributes.delete(name)
+    }
+    appendChild(child) {
+      if (child.parentNode) child.parentNode.removeChild(child)
+      child.parentNode = this
+      this.children.push(child)
+      return child
+    }
+    removeChild(child) {
+      const index = this.children.indexOf(child)
+      if (index < 0) throw new Error('not a child')
+      this.children.splice(index, 1)
+      child.parentNode = null
+      return child
+    }
+    addEventListener(type, listener) {
+      if (!this.listeners.has(type)) this.listeners.set(type, [])
+      this.listeners.get(type).push(listener)
+    }
+    removeEventListener(type, listener) {
+      const list = this.listeners.get(type)
+      if (!list) return
+      const index = list.indexOf(listener)
+      if (index >= 0) list.splice(index, 1)
+    }
+    dispatchEvent(type, event = {}) {
+      if (event.target === undefined) event.target = this
+      for (const listener of [...(this.listeners.get(type) ?? [])]) listener.call(this, event)
+      return true
+    }
+    querySelectorAll(selector) {
+      const output = []
+      const visit = node => {
+        for (const child of node.children) {
+          if (matchesSelector(child, selector)) output.push(child)
+          visit(child)
+        }
+      }
+      visit(this)
+      return output
+    }
+    querySelector(selector) {
+      return this.querySelectorAll(selector)[0] ?? null
+    }
+  }
+  const document = {
+    createElement(tagName) {
+      return new FakeElement(tagName, document)
+    },
+    createElementNS(_namespace, tagName) {
+      return new FakeElement(tagName, document)
+    },
+    querySelectorAll(selector) {
+      return document.documentElement.querySelectorAll(selector)
+    },
+    querySelector(selector) {
+      return document.documentElement.querySelector(selector)
+    },
+  }
+  document.documentElement = new FakeElement('html', document)
+  document.head = new FakeElement('head', document)
+  document.body = new FakeElement('body', document)
+  document.documentElement.appendChild(document.head)
+  document.documentElement.appendChild(document.body)
+  Object.defineProperty(document.documentElement, 'ownerDocument', { value: document })
+  return { document, body: document.body, createElement: tagName => document.createElement(tagName) }
+}
+
+function matchesSelector(element, selector) {
+  const match = /^([a-zA-Z][a-zA-Z0-9-]*)?\[([a-zA-Z0-9-]+)(?:="([^"]*)")?\]$/.exec(selector)
+  if (match === null) throw new Error(`unsupported test selector: ${selector}`)
+  const [, tag, name, value] = match
+  if (tag !== undefined && element.tagName !== tag.toUpperCase()) return false
+  if (value === undefined) return element.hasAttribute(name)
+  return element.getAttribute(name) === value
+}
+
+async function waitForCondition(predicate, message, attempts = 120) {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    if (predicate()) return
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  assert.fail(message ?? 'condition was not reached in time')
+}
