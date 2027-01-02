@@ -4,9 +4,9 @@
 
 A plugin management enhancement tool for DeepSeek Harness (DSH), displayed as **Better Plugin Management**, with its first batch-upgrade component named **Batch Plugin Upgrade**. It adds a **Batch Update Plugins** button to the native **Plugins → My plugins** toolbar, immediately to the left of the native Refresh button. One dialog lets you review available upgrades for third-party npm plugins and official plugins (including official connectors and independently updatable plugins offered by the running DSH catalog), choose versions, read release notes, and update several plugins at once. While any agent is running it warns before updating and offers to wait and update automatically once agents become idle. The package also includes two independently switchable components: **Refresh Optimization**, which augments native Refresh and shares version-check results, and **Sidebar Plugin Switches**, which adds per-plugin enable switches to the Plugins sidebar without affecting batch updates. **Sidebar Plugin Switches** is a separate third component in the plugin list, not part of Batch Plugin Upgrade.
 
-![Sidebar plugin switches with errors highlighted in red](docs/screenshots/sidebar-plugin-switches.png)
+![The errored switch for dsh-better-display is shown in red](docs/screenshots/red-switch-dsh-better-display.png)
 
-![Three independently switchable components, plus switches for the built-in Computer Use entry and experimental plugins](docs/screenshots/three-components-and-switches.png)
+![Sidebar switches for official experimental plugins](docs/screenshots/experimental-plugin-switches.png)
 
 ![Batch update dialog](docs/screenshots/batch-update-dialog.png)
 

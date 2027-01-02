@@ -4,9 +4,9 @@
 
 DeepSeek Harness（DSH）的插件管理增强工具，插件显示名为 **插件管理增强**，其中用于批量更新的第一个组件名为 **批量升级插件**。它在原生插件管理页「我的」（已安装）顶部、原生「刷新」按钮左侧加入一个「批量更新插件」按钮，让你在一个窗口里查看可升级的第三方 npm 插件和官方插件（包括官方连接器与当前 DSH 配套清单指定的可独立升级插件）、选择版本、阅读更新内容，并一次更新多个插件；在有智能体运行期间尝试更新时会先给出警告，并可选择等待智能体空闲后自动更新。插件包同时附带可独立启停的 **刷新优化** 和 **侧栏插件开关** 两个组件：前者增强 DSH 原生「刷新」并共享版本检查结果；后者在插件页侧栏提供逐插件启停小开关，关闭它不会影响批量更新。「侧栏插件开关」是在插件列表中单独列出的第三个组件，不是「批量升级插件」的一部分。
 
-![插件页侧栏开关：异常插件标红，普通插件可直接启停](docs/screenshots/sidebar-plugin-switches.png)
+![dsh-better-display 的异常开关显示为红色](docs/screenshots/red-switch-dsh-better-display.png)
 
-![三个可独立启停的组件，以及内置“自动电脑操作”与实验性插件的开关](docs/screenshots/three-components-and-switches.png)
+![官方实验性插件的侧栏开关](docs/screenshots/experimental-plugin-switches.png)
 
 ![批量更新弹窗](docs/screenshots/batch-update-dialog.png)
 
